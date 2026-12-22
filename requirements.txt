@@ -1,0 +1,54 @@
+# ==============================================================================
+# Twiggy Genie — Backend Python Dependencies (100% Free / Open-Source Packages)
+# ==============================================================================
+
+# FastAPI builds the REST Commerce API and auto-generates Swagger docs at /docs.
+fastapi>=0.115.0
+
+# Uvicorn is the ASGI web server that runs our FastAPI + MCP app.
+uvicorn[standard]>=0.32.0
+
+# Pydantic validates all API request/response shapes and tool input/output schemas.
+pydantic>=2.9.0
+
+# Pydantic Settings reads configuration values safely from environment variables / .env.
+pydantic-settings>=2.6.0
+
+# SQLAlchemy is the ORM used to talk cleanly to PostgreSQL (and SQLite for quick tests).
+sqlalchemy>=2.0.36
+
+# psycopg2-binary is the PostgreSQL database driver (precompiled for Windows & Linux).
+psycopg2-binary>=2.9.10
+
+# python-dotenv loads key=value settings from a local .env file during development.
+python-dotenv>=1.0.1
+
+# PyJWT creates and verifies signed per-user Bearer JWT authentication tokens.
+PyJWT>=2.9.0
+
+# bcrypt securely hashes user passwords before storing them (never store plain passwords).
+bcrypt>=4.2.0
+
+# email-validator lets Pydantic validate email addresses during signup/login.
+email-validator>=2.2.0
+
+# Official MCP Python SDK v2 exposes our 8 tools via remote Streamable HTTP at /mcp.
+mcp>=2.0.0
+
+# LangGraph builds the stateful Genie agent with a hard interrupt gate before place_order.
+langgraph>=0.2.50
+
+# langchain-core provides shared message and tool abstractions used by LangGraph.
+langchain-core>=0.3.20
+
+# langchain-google-genai connects LangGraph to Google Gemini (free tier API key).
+langchain-google-genai>=2.0.5
+
+# httpx is used for HTTP calls (e.g., Genie calling our MCP server & API tests).
+httpx>=0.27.2
+
+# pytest runs our unit tests, guardrail trap tests, and MCP contract checks.
+pytest>=8.3.3
+
+# pytest-asyncio enables async test functions for FastAPI/MCP endpoints.
+pytest-asyncio>=0.24.0

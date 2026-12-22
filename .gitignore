@@ -1,0 +1,35 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache & bytecode files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment secrets — NEVER commit real API keys or DB passwords!
+.env
+.env.local
+*.env
+*.env.local
+frontend/.env.local
+
+# Logs
+*.log
+
+# Local SQLite database file (used only when running quick offline tests)
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Next.js artifacts (for when frontend is added later)
+frontend/node_modules/
+frontend/.next/
+
+# IDE and OS junk files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

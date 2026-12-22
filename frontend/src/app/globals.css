@@ -1,0 +1,69 @@
+/* ============================================================================
+   frontend/src/app/globals.css
+   Purpose: Zomato-inspired design system tokens, crisp typography, scrollbars,
+            and subtle motion animations across the Twiggy Genie web app.
+   ============================================================================ */
+
+@import "tailwindcss";
+
+/* Define Zomato-inspired brand colors and clean surface tokens. */
+:root {
+  --brand-crimson: #e23744;
+  --brand-crimson-dark: #c92533;
+  --brand-crimson-soft: #fff1f2;
+  --brand-green: #24963f;
+  --surface-page: #f8f8f8;
+  --surface-card: #ffffff;
+  --text-primary: #1c1c1c;
+  --text-secondary: #696969;
+  --border-subtle: #e8e8e8;
+}
+
+/* Clean base typography and background color. */
+html,
+body {
+  background-color: var(--surface-page);
+  color: var(--text-primary);
+  font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle custom scrollbars for drawers and horizontal cuisine chips. */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Smooth slide-in animation for drawers and modals. */
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.22s ease-out forwards;
+}
+
+@keyframes fadeInUp {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.2s ease-out forwards;
+}
