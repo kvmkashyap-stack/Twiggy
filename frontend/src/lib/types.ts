@@ -247,3 +247,95 @@ export interface SearchFilters {
   min_spice: string;
   open_only: boolean;
 }
+
+// ---------- Time & Weather Suggestions Types ----------
+
+export interface SuggestionItem {
+  id: string;
+  name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  city: string;
+  cuisine: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  eta_minutes: number;
+  distance_km: number;
+  rating: number;
+  reason: string;
+}
+
+export interface ContextualSuggestionsResponse {
+  headline: string;
+  time: { slot: string; label: string; time: string };
+  weather: {
+    city: string;
+    temp_c: number | null;
+    condition: string;
+    mood: string;
+    is_live: boolean;
+  };
+  suggestions: SuggestionItem[];
+}
+
+// ---------- Group Orders Types ----------
+
+export interface GroupOrderItemRecord {
+  id: number;
+  participant_name: string;
+  dish_id: string;
+  dish_name: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  safe_for_host: boolean;
+  host_note: string | null;
+}
+
+export interface GroupOrderMenuDish {
+  id: string;
+  name: string;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  rating: number;
+  safe_for_host: boolean;
+  host_note: string | null;
+}
+
+export interface GroupOrderRecord {
+  code: string;
+  share_path: string;
+  title: string;
+  status: string;
+  host_name: string;
+  restaurant: {
+    id: string;
+    name: string;
+    city: string;
+    cuisine: string;
+    rating: number;
+    open_hours: string;
+    is_open: boolean;
+    price_band: number;
+    description: string;
+    eta_minutes: number;
+    distance_km: number;
+  } | null;
+  items: GroupOrderItemRecord[];
+  participant_totals: { name: string; subtotal_inr: number }[];
+  total_items: number;
+  total_inr: number;
+  menu?: GroupOrderMenuDish[];
+}

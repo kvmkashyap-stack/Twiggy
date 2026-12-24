@@ -332,3 +332,71 @@ class OrderItem(Base):
 
     # Back-reference to parent Order.
     order: Mapped["Order"] = relationship("Order", back_populates="items")
+
+
+# GroupOrder lets a host share one link so friends can collaboratively add dishes.
+class GroupOrder(Base):
+    # SQL table name.
+    __tablename__ = "group_orders"
+
+    # Short readable share code used directly in the URL (e.g. "GRP-A1B2C3").
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+    # Host user who owns this group order and checks out via normal cart + guardrails.
+    host_user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    # Human-readable title (e.g. "Friday Office Lunch").
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="Group Feast")
+
+    # Restaurant ID for this shared order (set at creation or when first dish is added).
+    restaurant_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+
+    # Lifecycle status: OPEN (friends can add), IMPORTED (moved to host cart), or CLOSED.
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
+
+    # Creation timestamp in UTC.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    # ORM link to the chosen restaurant.
+    restaurant: Mapped["Restaurant"] = relationship("Restaurant")
+
+    # ORM link to all items added by the host and friends.
+    items: Mapped[list["GroupOrderItem"]] = relationship(
+        "GroupOrderItem", back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+# GroupOrderItem stores one dish added by a participant in a shared group order.
+class GroupOrderItem(Base):
+    # SQL table name.
+    __tablename__ = "group_order_items"
+
+    # Auto-increment integer primary key.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+
+    # Parent group order share code.
+    group_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("group_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    # Name entered by the friend who added this dish (e.g. "Rohan").
+    participant_name: Mapped[str] = mapped_column(String(80), nullable=False)
+
+    # Exact dish ID from the group restaurant's menu.
+    dish_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("dishes.id", ondelete="CASCADE"), nullable=False
+    )
+
+    # Quantity requested by this participant (always >= 1).
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+    # Timestamp when added.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    # ORM links to parent group and dish details.
+    group: Mapped["GroupOrder"] = relationship("GroupOrder", back_populates="items")
+    dish: Mapped["Dish"] = relationship("Dish")

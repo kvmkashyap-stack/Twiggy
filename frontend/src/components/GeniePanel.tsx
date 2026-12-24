@@ -1,8 +1,10 @@
 // ==============================================================================
 // frontend/src/components/GeniePanel.tsx
-// Purpose: Clean consumer-facing Twiggy Genie dining concierge drawer.
-//          Streams responses live with expandable human-readable activity steps,
-//          multi-turn conversation memory, quick prompts, and live cart sync.
+// Purpose: Consumer-facing Twiggy Genie dining concierge drawer featuring:
+//            - Voice Ordering: live Mic speech-to-text (en-IN) + spoken replies (TTS)
+//            - Hinglish + English support (Auto / EN / Hinglish switcher)
+//            - Multi-turn conversation memory & live cart sync
+//            - Expandable human-readable activity steps
 // ==============================================================================
 
 "use client";
@@ -12,24 +14,53 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Globe2,
   ListChecks,
+  Mic,
+  MicOff,
   Send,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { streamGenieChat } from "@/lib/api";
 import type { CartSnapshot, GenieChatMessage, ToolTraceItem } from "@/lib/types";
 
-// Friendly starter suggestions shown as quick chips.
-const QUICK_PROMPTS = [
+// Minimal browser SpeechRecognition typing so strict TypeScript builds cleanly.
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  continuous: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => BrowserSpeechRecognition;
+  webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+};
+
+// Starter suggestions in English and Hinglish for instant testing.
+const QUICK_PROMPTS_EN = [
   "Order something spicy under ₹300 arriving in 30 mins",
   "Suggest a light Jain lunch",
   "I want something delicious",
   "Order 10 paneer dishes for the office",
-  "Track my latest order",
 ];
 
-// Map internal action names to clean, everyday customer-facing labels.
+const QUICK_PROMPTS_HINGLISH = [
+  "Bhai kuch spicy veg ₹300 ke neeche bhej do",
+  "Do kar do aur order summary dikhao",
+  "Haan order kar do",
+  "Mera order kahan hai?",
+];
+
+// Clean everyday customer-facing labels for activity trace.
 const FRIENDLY_ACTION_LABELS: Record<string, string> = {
   search_restaurants: "Searched restaurants",
   get_menu: "Checked menu",
@@ -41,8 +72,20 @@ const FRIENDLY_ACTION_LABELS: Record<string, string> = {
   cancel_order: "Cancelled order",
 };
 
+// Strip simple markdown symbols so spoken replies sound smooth and natural.
+function toSpeechText(raw: string): string {
+  return raw
+    .replace(/\*\*/g, "")
+    .replace(/[#*_`]/g, "")
+    .replace(/₹/g, "rupees ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 interface GeniePanelProps {
   open: boolean;
+  autoStartVoice?: boolean;
+  onVoiceHandled?: () => void;
   onClose: () => void;
   onCartUpdated: (cart: CartSnapshot) => void;
   onOrderLikelyPlaced: () => void;
@@ -50,17 +93,26 @@ interface GeniePanelProps {
 
 export default function GeniePanel({
   open,
+  autoStartVoice = false,
+  onVoiceHandled,
   onClose,
   onCartUpdated,
   onOrderLikelyPlaced,
 }: GeniePanelProps) {
   const [threadId, setThreadId] = useState<string>(() => `thread-${Date.now()}`);
+  const [language, setLanguage] = useState<"auto" | "en" | "hinglish">("auto");
+  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
   const [messages, setMessages] = useState<GenieChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Hi! I'm Genie, your Twiggy dining concierge. Tell me what you're craving, your budget, or delivery time — I'll respect your food preferences and always let you review your order before placing it.",
+        "Hi! Tap the mic or type in English or Hinglish. Tell me what you're craving, your budget, or spice level — I'll check your preferences and wait for your \"yes\" (or \"haan\") before placing any order.",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -72,14 +124,53 @@ export default function GeniePanel({
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, liveTools, streaming]);
+  }, [messages, liveTools, streaming, listening]);
 
-  if (!open) return null;
+  // Stop any active mic or speech cleanly when closing the drawer.
+  useEffect(() => {
+    if (!open) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setSpeakingMsgId(null);
+    }
+  }, [open]);
 
+  // Read text aloud using built-in browser Text-to-Speech (free, zero keys needed).
+  function speakText(text: string, msgId: string) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const clean = toSpeechText(text);
+    if (!clean) return;
+    const utterance = new SpeechSynthesisUtterance(clean);
+    // Prefer Indian English voice so ₹ and Hinglish words pronounce clearly.
+    utterance.lang = "en-IN";
+    utterance.rate = 1.02;
+    const voices = window.speechSynthesis.getVoices();
+    const indianVoice = voices.find((v) => v.lang.toLowerCase().includes("en-in"));
+    if (indianVoice) utterance.voice = indianVoice;
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function stopSpeaking() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  }
+
+  // Send a typed OR spoken message into Genie and optionally speak the reply aloud.
   async function sendMessage(text: string, confirmOrder = false) {
     const trimmed = text.trim();
     if (!trimmed || streaming) return;
 
+    stopSpeaking();
+    setVoiceNote(null);
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     setMessages((prev) => [
       ...prev,
@@ -92,84 +183,213 @@ export default function GeniePanel({
     const collectedTools: ToolTraceItem[] = [];
     let pendingReply = "";
 
-    await streamGenieChat(trimmed, threadId, confirmOrder, {
-      onToolCall: (trace) => {
-        collectedTools.push(trace);
-        setLiveTools([...collectedTools]);
-        if (trace.tool === "place_order" && trace.result?.ok) {
-          onOrderLikelyPlaced();
-        }
+    await streamGenieChat(
+      trimmed,
+      threadId,
+      confirmOrder,
+      {
+        onToolCall: (trace) => {
+          collectedTools.push(trace);
+          setLiveTools([...collectedTools]);
+          if (trace.tool === "place_order" && trace.result?.ok) {
+            onOrderLikelyPlaced();
+          }
+        },
+        onAssistantMessage: (payload) => {
+          setThreadId(payload.thread_id);
+          pendingReply = payload.reply;
+        },
+        onCartUpdate: (cart) => {
+          onCartUpdated(cart);
+        },
+        onDone: (metrics) => {
+          const msgId = `a-${Date.now()}`;
+          const finalReply = pendingReply || "Done!";
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: msgId,
+              role: "assistant",
+              content: finalReply,
+              toolTrace: [...collectedTools],
+              latencyMs: metrics.latency_ms,
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            },
+          ]);
+          setLiveTools([]);
+          setStreaming(false);
+          if (voiceOutputEnabled) {
+            speakText(finalReply, msgId);
+          }
+        },
+        onError: (errMsg) => {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `e-${Date.now()}`,
+              role: "error",
+              content: errMsg,
+              toolTrace: collectedTools.length ? [...collectedTools] : undefined,
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            },
+          ]);
+          setLiveTools([]);
+          setStreaming(false);
+        },
       },
-      onAssistantMessage: (payload) => {
-        setThreadId(payload.thread_id);
-        pendingReply = payload.reply;
-      },
-      onCartUpdate: (cart) => {
-        onCartUpdated(cart);
-      },
-      onDone: (metrics) => {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: "assistant",
-            content: pendingReply || "Done!",
-            toolTrace: [...collectedTools],
-            latencyMs: metrics.latency_ms,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
-        setLiveTools([]);
-        setStreaming(false);
-      },
-      onError: (errMsg) => {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `e-${Date.now()}`,
-            role: "error",
-            content: errMsg,
-            toolTrace: collectedTools.length ? [...collectedTools] : undefined,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
-        setLiveTools([]);
-        setStreaming(false);
-      },
-    });
+      language
+    );
   }
+
+  // Toggle live microphone recording using the browser's Web Speech API.
+  function toggleMic() {
+    if (typeof window === "undefined") return;
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const win = window as SpeechWindow;
+    const RecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!RecognitionCtor) {
+      setVoiceNote(
+        "Voice input works best in Chrome or Edge. Please switch browsers or type your order below."
+      );
+      return;
+    }
+
+    stopSpeaking();
+    setVoiceNote(null);
+    const recognition = new RecognitionCtor();
+    // Indian English recognizes both English & Hinglish phrases well.
+    recognition.lang = "en-IN";
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.continuous = false;
+
+    let finalTranscript = "";
+    recognition.onresult = (event) => {
+      let combined = "";
+      for (let i = 0; i < event.results.length; i++) {
+        combined += event.results[i][0]?.transcript || "";
+      }
+      finalTranscript = combined.trim();
+      setInput(finalTranscript);
+    };
+
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event.error === "not-allowed") {
+        setVoiceNote("Microphone permission was blocked. Allow mic access in your browser address bar.");
+      } else if (event.error !== "aborted") {
+        setVoiceNote("Didn't catch that clearly — tap the mic and try speaking again.");
+      }
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      // Automatically send the spoken command straight into Genie!
+      if (finalTranscript.trim()) {
+        sendMessage(finalTranscript.trim());
+      }
+    };
+
+    recognitionRef.current = recognition;
+    setListening(true);
+    setVoiceNote("Listening... speak naturally in English or Hinglish.");
+    recognition.start();
+  }
+
+  // Trigger mic immediately if user tapped the Header voice shortcut button.
+  useEffect(() => {
+    if (open && autoStartVoice) {
+      onVoiceHandled?.();
+      setTimeout(() => {
+        if (!listening && !streaming) toggleMic();
+      }, 250);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, autoStartVoice]);
+
+  if (!open) return null;
+
+  const activePrompts = language === "hinglish" ? QUICK_PROMPTS_HINGLISH : QUICK_PROMPTS_EN;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-sm">
       <div className="animate-slide-in-right flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
-        {/* Clean Consumer Header (zero technical stack labels) */}
-        <div className="flex items-center justify-between bg-gradient-to-r from-[#e23744] to-[#ff5a5f] px-5 py-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-              <Sparkles className="h-5 w-5" />
+        {/* Header with Voice Output Toggle & Language Selector */}
+        <div className="bg-gradient-to-r from-[#e23744] to-[#ff5a5f] px-5 py-4 text-white">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold leading-tight">Twiggy Genie</h2>
+                <p className="text-[11px] text-white/90">Voice &amp; Hinglish dining concierge</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-extrabold leading-tight">Twiggy Genie</h2>
-              <p className="text-[11px] text-white/90">Your personal dining concierge</p>
+            <div className="flex items-center gap-1.5">
+              {/* Toggle spoken voice replies on/off */}
+              <button
+                onClick={() => {
+                  if (voiceOutputEnabled) stopSpeaking();
+                  setVoiceOutputEnabled((v) => !v);
+                }}
+                className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25"
+                title={voiceOutputEnabled ? "Mute voice replies" : "Read replies aloud"}
+                aria-label="Toggle voice output"
+              >
+                {voiceOutputEnabled ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4 opacity-70" />
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  stopSpeaking();
+                  setThreadId(`thread-${Date.now()}`);
+                  setMessages(messages.slice(0, 1));
+                }}
+                className="rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/25"
+              >
+                New chat
+              </button>
+              <button
+                onClick={onClose}
+                className="rounded-full p-1.5 hover:bg-white/20"
+                aria-label="Close Genie"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => {
-                setThreadId(`thread-${Date.now()}`);
-                setMessages(messages.slice(0, 1));
-              }}
-              className="rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/25"
-            >
-              New chat
-            </button>
-            <button
-              onClick={onClose}
-              className="rounded-full p-1.5 hover:bg-white/20"
-              aria-label="Close Genie"
-            >
-              <X className="h-5 w-5" />
-            </button>
+
+          {/* Compact Language Switcher: Auto / English / Hinglish */}
+          <div className="mt-3 flex items-center gap-1.5">
+            <Globe2 className="h-3.5 w-3.5 text-white/80" />
+            {(
+              [
+                { id: "auto", label: "Auto" },
+                { id: "en", label: "English" },
+                { id: "hinglish", label: "Hinglish" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => setLanguage(opt.id)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                  language === opt.id
+                    ? "bg-white text-[#e23744]"
+                    : "bg-white/15 text-white hover:bg-white/25"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -179,9 +399,9 @@ export default function GeniePanel({
             const isUser = msg.role === "user";
             const isError = msg.role === "error";
             const traceOpen = expandedTraceId === msg.id;
+            const isSpeakingThis = speakingMsgId === msg.id;
             return (
               <div key={msg.id} className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
-                {/* Expandable Consumer-Friendly Activity Trace */}
                 {msg.toolTrace && msg.toolTrace.length > 0 && (
                   <div className="mb-1.5 w-full max-w-[92%]">
                     <button
@@ -229,7 +449,28 @@ export default function GeniePanel({
                 >
                   {msg.content}
                 </div>
-                <span className="mt-1 px-1 text-[10px] text-[#999]">{msg.timestamp}</span>
+
+                <div className="mt-1 flex items-center gap-2 px-1 text-[10px] text-[#999]">
+                  <span>{msg.timestamp}</span>
+                  {msg.role === "assistant" && (
+                    <button
+                      onClick={() =>
+                        isSpeakingThis ? stopSpeaking() : speakText(msg.content, msg.id)
+                      }
+                      className="inline-flex items-center gap-0.5 font-semibold text-[#e23744] hover:underline"
+                    >
+                      {isSpeakingThis ? (
+                        <>
+                          <VolumeX className="h-3 w-3" /> Stop
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3 w-3" /> Listen
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -247,6 +488,30 @@ export default function GeniePanel({
               ))}
             </div>
           )}
+
+          {listening && (
+            <div className="flex items-center gap-3 rounded-2xl border border-[#e23744]/30 bg-[#fff1f2] p-3 text-xs font-bold text-[#e23744]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e23744] text-white animate-pulse">
+                <Mic className="h-4 w-4" />
+              </span>
+              <div className="flex-1">
+                <p>Listening... speak your order now</p>
+                {input && <p className="mt-0.5 font-medium text-[#333]">&ldquo;{input}&rdquo;</p>}
+              </div>
+              <button
+                onClick={toggleMic}
+                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#e23744] shadow-sm"
+              >
+                Stop
+              </button>
+            </div>
+          )}
+
+          {voiceNote && !listening && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+              {voiceNote}
+            </div>
+          )}
           <div ref={scrollEndRef} />
         </div>
 
@@ -254,13 +519,14 @@ export default function GeniePanel({
         <div className="border-t border-[#ececec] bg-white px-4 pt-3">
           <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-2">
             <button
-              onClick={() => sendMessage("yes", true)}
+              onClick={() => sendMessage(language === "hinglish" ? "haan order kar do" : "yes", true)}
               disabled={streaming}
               className="flex shrink-0 items-center gap-1 rounded-full border border-green-300 bg-green-50 px-3 py-1 text-[11px] font-bold text-[#24963f] hover:bg-green-100 disabled:opacity-50"
             >
-              <CheckCircle2 className="h-3 w-3" /> Yes, confirm order
+              <CheckCircle2 className="h-3 w-3" />{" "}
+              {language === "hinglish" ? "Haan, confirm karo" : "Yes, confirm order"}
             </button>
-            {QUICK_PROMPTS.map((prompt) => (
+            {activePrompts.map((prompt) => (
               <button
                 key={prompt}
                 onClick={() => sendMessage(prompt)}
@@ -273,7 +539,7 @@ export default function GeniePanel({
           </div>
         </div>
 
-        {/* Input Form */}
+        {/* Input Form with Prominent Mic Button */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -281,13 +547,33 @@ export default function GeniePanel({
           }}
           className="flex items-center gap-2 border-t border-[#f0f0f0] bg-white p-3.5"
         >
+          <button
+            type="button"
+            onClick={toggleMic}
+            disabled={streaming}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+              listening
+                ? "bg-[#e23744] text-white ring-4 ring-[#e23744]/25"
+                : "border border-[#e23744]/40 bg-[#fff1f2] text-[#e23744] hover:bg-[#e23744] hover:text-white"
+            }`}
+            title={listening ? "Stop recording" : "Speak to order (English / Hinglish)"}
+            aria-label="Voice order microphone"
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
+
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Genie: 'make it two' or 'spicy veg under ₹300'..."
+            placeholder={
+              language === "hinglish"
+                ? "Boliye ya likhiye: 'spicy veg 300 ke neeche'..."
+                : "Tap mic or type: 'spicy veg under ₹300'..."
+            }
             className="flex-1 rounded-xl border border-[#ddd] px-3.5 py-2.5 text-sm outline-none focus:border-[#e23744]"
           />
+
           <button
             type="submit"
             disabled={streaming || !input.trim()}

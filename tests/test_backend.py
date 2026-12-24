@@ -453,3 +453,60 @@ def test_full_catalog_stats_and_all_dishes_endpoints(client):
     assert dishes_page.status_code == 200
     assert dishes_page.json()["total_dishes"] == 3000
     assert len(dishes_page.json()["dishes"]) == 60
+
+
+# ---------- 11. Bonus Features Tests (Group Orders, Weather/Time Suggestions, Hinglish) ----------
+
+def test_group_order_shared_link_flow(client):
+    host_token, _ = _eval_token(client, diet="veg", allergens=["peanut"], city="Bengaluru")
+    safe_dish = _find_dish(veg_type="veg", no_allergen="peanut", city="Bengaluru")
+
+    # Host creates a shareable group order for that restaurant.
+    created = client.post(
+        "/api/group-orders",
+        json={"restaurant_id": safe_dish.restaurant_id, "title": "Team Lunch"},
+        headers=_auth(host_token),
+    )
+    assert created.status_code == 201, created.text
+    code = created.json()["group"]["code"]
+    assert code.startswith("GRP-")
+
+    # Friend (NO auth token!) views the shared link and adds a dish.
+    view_pub = client.get(f"/api/group-orders/{code}")
+    assert view_pub.status_code == 200
+    assert len(view_pub.json()["group"]["menu"]) == 25
+
+    friend_add = client.post(
+        f"/api/group-orders/{code}/items",
+        json={"participant_name": "Rohan", "dish_id": safe_dish.id, "quantity": 2},
+    )
+    assert friend_add.status_code == 200
+    grp = friend_add.json()["group"]
+    assert grp["total_items"] == 2
+    assert grp["participant_totals"][0]["name"] == "Rohan"
+
+    # Host loads group items into real Twiggy cart (enforcing normal guardrails!).
+    loaded = client.post(f"/api/group-orders/{code}/load-to-cart", headers=_auth(host_token))
+    assert loaded.status_code == 200
+    assert loaded.json()["cart"]["total_items"] == 2
+
+
+def test_contextual_time_and_weather_suggestions(client):
+    token, _ = _eval_token(client, diet="veg", allergens=["peanut"], city="Bengaluru")
+    resp = client.get("/api/suggestions?city=Bengaluru", headers=_auth(token))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "headline" in body
+    assert "time" in body and "slot" in body["time"]
+    assert len(body["suggestions"]) >= 1
+    for item in body["suggestions"]:
+        assert item["veg_type"] == "veg"
+        assert "peanut" not in item["allergens"]
+
+
+def test_hinglish_confirmation_phrases():
+    from backend.agent import _is_explicit_yes
+    assert _is_explicit_yes("haan order kar do", False) is True
+    assert _is_explicit_yes("bilkul", False) is True
+    assert _is_explicit_yes("theek hai order kar do", False) is True
+    assert _is_explicit_yes("nahi ruko", False) is False

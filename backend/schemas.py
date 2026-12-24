@@ -198,9 +198,31 @@ class PlaceOrderRequest(BaseModel):
 
 # Request body for Genie chat endpoint (POST /api/chat).
 class ChatRequest(BaseModel):
-    # Latest natural-language message from the user.
+    # Latest natural-language message from the user (English, Hinglish, or voice transcript).
     message: str = Field(min_length=1, max_length=2000)
-    # Conversation thread ID so LangGraph remembers multi-turn context ("make it two").
+    # Conversation thread ID so LangGraph remembers multi-turn context ("make it two" / "do kar do").
     thread_id: Optional[str] = Field(default=None)
     # Optional explicit confirmation flag sent when the user clicks "Yes, place order" / confirms.
     confirm_order: bool = Field(default=False)
+    # Optional language preference ("auto", "en", or "hinglish") for Genie replies.
+    language: str = Field(default="auto")
+
+
+# ---------- Group Order Schemas ----------
+
+# Request body for creating a shareable group order link.
+class CreateGroupOrderRequest(BaseModel):
+    # Restaurant ID for this shared group order (e.g. "R001").
+    restaurant_id: str
+    # Friendly title displayed on the shared link page.
+    title: str = Field(default="Group Feast", min_length=1, max_length=120)
+
+
+# Request body for a friend adding a dish via the shared link (no login required!).
+class AddGroupOrderItemRequest(BaseModel):
+    # Friend's display name shown next to their dish.
+    participant_name: str = Field(min_length=1, max_length=80)
+    # Exact dish ID from the group restaurant's menu.
+    dish_id: str
+    # Quantity to add (1 to 25).
+    quantity: int = Field(default=1, ge=1, le=25)

@@ -10,11 +10,13 @@
 import {
   ChevronDown,
   MapPin,
+  Mic,
   Package,
   Search,
   ShoppingBag,
   Sparkles,
   User as UserIcon,
+  Users,
   LogOut,
 } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
@@ -40,6 +42,8 @@ interface HeaderProps {
   onSearchChange: (q: string) => void;
   onTabChange: (tab: "discover" | "dishes" | "orders") => void;
   onOpenGenie: () => void;
+  onOpenVoice: () => void;
+  onOpenGroupOrder: () => void;
   onOpenCart: () => void;
   onOpenProfile: () => void;
   onOpenAuth: () => void;
@@ -56,6 +60,8 @@ export default function Header({
   onSearchChange,
   onTabChange,
   onOpenGenie,
+  onOpenVoice,
+  onOpenGroupOrder,
   onOpenCart,
   onOpenProfile,
   onOpenAuth,
@@ -107,6 +113,16 @@ export default function Header({
               placeholder="Search for biryani, dosa, paneer, or restaurant..."
               className="w-full bg-transparent text-sm text-[#1c1c1c] placeholder:text-[#9c9c9c] outline-none"
             />
+            {user && (
+              <button
+                onClick={onOpenVoice}
+                className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#fff1f2] text-[#e23744] transition hover:bg-[#e23744] hover:text-white"
+                title="Voice Order (English / Hinglish)"
+                aria-label="Start voice ordering"
+              >
+                <Mic className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -125,6 +141,18 @@ export default function Header({
             >
               <Package className="h-4 w-4" />
               <span className="hidden lg:inline">Orders</span>
+            </button>
+          )}
+
+          {/* Group Order shared-link button */}
+          {user && (
+            <button
+              onClick={onOpenGroupOrder}
+              className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-[#4a4a4a] transition hover:bg-[#f3f3f3]"
+              title="Start or manage a Group Order link"
+            >
+              <Users className="h-4 w-4 text-[#e23744]" />
+              <span className="hidden lg:inline">Group</span>
             </button>
           )}
 

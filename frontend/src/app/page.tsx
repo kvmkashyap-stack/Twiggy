@@ -13,22 +13,26 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Clock,
   Flame,
+  Mic,
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Star,
+  Users,
 } from "lucide-react";
 import AllDishesView from "@/components/AllDishesView";
 import AuthModal from "@/components/AuthModal";
 import CartDrawer from "@/components/CartDrawer";
 import GeniePanel from "@/components/GeniePanel";
+import GroupOrderPanel from "@/components/GroupOrderPanel";
 import Header from "@/components/Header";
 import LandingPage from "@/components/LandingPage";
 import MenuModal from "@/components/MenuModal";
 import OrdersView from "@/components/OrdersView";
 import ProfileModal from "@/components/ProfileModal";
 import RestaurantCard from "@/components/RestaurantCard";
+import SuggestionsStrip from "@/components/SuggestionsStrip";
 import {
   clearStoredToken,
   fetchCart,
@@ -96,6 +100,8 @@ export default function HomePage() {
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [genieOpen, setGenieOpen] = useState(false);
+  const [autoStartVoice, setAutoStartVoice] = useState(false);
+  const [groupOrderOpen, setGroupOrderOpen] = useState(false);
   const [ordersRefreshSignal, setOrdersRefreshSignal] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -253,7 +259,15 @@ export default function HomePage() {
           setFilters((prev) => ({ ...prev, query }));
         }}
         onTabChange={setActiveTab}
-        onOpenGenie={() => setGenieOpen(true)}
+        onOpenGenie={() => {
+          setAutoStartVoice(false);
+          setGenieOpen(true);
+        }}
+        onOpenVoice={() => {
+          setAutoStartVoice(true);
+          setGenieOpen(true);
+        }}
+        onOpenGroupOrder={() => setGroupOrderOpen(true)}
         onOpenCart={() => setCartOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
         onOpenAuth={() => {
@@ -297,15 +311,35 @@ export default function HomePage() {
                       : "Complete catalog tailored to your taste and preferences."}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => setProfileModalOpen(true)}
-                    className="rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/20"
+                    className="rounded-xl border border-white/30 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/20"
                   >
-                    Edit Preferences
+                    Preferences
                   </button>
                   <button
-                    onClick={() => setGenieOpen(true)}
+                    onClick={() => setGroupOrderOpen(true)}
+                    className="flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/15 px-3.5 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
+                  >
+                    <Users className="h-4 w-4" />
+                    Group Order
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAutoStartVoice(true);
+                      setGenieOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-extrabold text-[#e23744] shadow transition hover:bg-[#fff1f2]"
+                  >
+                    <Mic className="h-4 w-4" />
+                    Voice Order
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAutoStartVoice(false);
+                      setGenieOpen(true);
+                    }}
                     className="flex items-center gap-1.5 rounded-xl bg-[#e23744] px-4 py-2.5 text-xs font-extrabold text-white shadow transition hover:bg-[#c92533]"
                   >
                     <Sparkles className="h-4 w-4" />
@@ -314,6 +348,15 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+
+            {/* Time-of-Day & Live Weather Contextual Suggestions Strip */}
+            <SuggestionsStrip
+              city={filters.city === "ALL" ? user.city : filters.city}
+              userKey={`${user.diet}-${user.allergens.join(",")}`}
+              onCartUpdated={(updatedCart) => setCart(updatedCart)}
+              onSelectRestaurant={(id) => setSelectedRestaurantId(id)}
+              onToast={showToast}
+            />
 
             {/* Sleek Catalog Mode Switcher: All Restaurants vs All 3,000 Dishes */}
             <section className="flex flex-wrap items-center gap-2 border-b border-[#e8e8e8] pb-3">
@@ -608,12 +651,24 @@ export default function HomePage() {
       />
       <GeniePanel
         open={genieOpen}
+        autoStartVoice={autoStartVoice}
+        onVoiceHandled={() => setAutoStartVoice(false)}
         onClose={() => setGenieOpen(false)}
         onCartUpdated={(updatedCart) => setCart(updatedCart)}
         onOrderLikelyPlaced={() => {
           setOrdersRefreshSignal((n) => n + 1);
           refreshCart();
         }}
+      />
+      <GroupOrderPanel
+        open={groupOrderOpen}
+        restaurants={restaurants}
+        onClose={() => setGroupOrderOpen(false)}
+        onCartLoaded={(updatedCart) => {
+          setCart(updatedCart);
+          setCartOpen(true);
+        }}
+        onToast={showToast}
       />
     </div>
   );

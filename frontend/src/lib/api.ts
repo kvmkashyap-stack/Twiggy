@@ -10,7 +10,9 @@ import type {
   AuthResponse,
   CartSnapshot,
   CatalogStats,
+  ContextualSuggestionsResponse,
   DietType,
+  GroupOrderRecord,
   MenuResponse,
   OrderPreviewResponse,
   OrderRecord,
@@ -267,6 +269,74 @@ export function advanceOrderSimulator(): Promise<{ ok: boolean; orders_advanced:
   return apiFetch("/api/orders/simulate-step", { method: "POST" });
 }
 
+// ---------- Contextual Time & Weather Suggestions API ----------
+
+export function fetchSuggestions(city?: string): Promise<ContextualSuggestionsResponse> {
+  const qs = city && city !== "ALL" ? `?city=${encodeURIComponent(city)}` : "";
+  return apiFetch<ContextualSuggestionsResponse>(`/api/suggestions${qs}`);
+}
+
+// ---------- Group Orders (Shared Link) API ----------
+
+export function createGroupOrder(
+  restaurantId: string,
+  title: string
+): Promise<{ ok: boolean; group: GroupOrderRecord }> {
+  return apiFetch("/api/group-orders", {
+    method: "POST",
+    body: JSON.stringify({ restaurant_id: restaurantId, title }),
+  });
+}
+
+export function fetchHostGroupOrders(): Promise<{ group_orders: GroupOrderRecord[] }> {
+  return apiFetch("/api/group-orders");
+}
+
+export function fetchGroupOrderByCode(
+  code: string
+): Promise<{ ok: boolean; group: GroupOrderRecord }> {
+  return apiFetch(`/api/group-orders/${encodeURIComponent(code)}`, {}, null);
+}
+
+export function addGroupOrderItem(
+  code: string,
+  participantName: string,
+  dishId: string,
+  quantity = 1
+): Promise<{ ok: boolean; group: GroupOrderRecord }> {
+  return apiFetch(
+    `/api/group-orders/${encodeURIComponent(code)}/items`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        participant_name: participantName,
+        dish_id: dishId,
+        quantity,
+      }),
+    },
+    null
+  );
+}
+
+export function removeGroupOrderItem(
+  code: string,
+  itemId: number
+): Promise<{ ok: boolean; group: GroupOrderRecord }> {
+  return apiFetch(
+    `/api/group-orders/${encodeURIComponent(code)}/items/${itemId}`,
+    { method: "DELETE" },
+    null
+  );
+}
+
+export function loadGroupOrderToCart(
+  code: string
+): Promise<{ ok: boolean; added_count: number; skipped: { dish_id: string; reason: string }[]; cart: CartSnapshot }> {
+  return apiFetch(`/api/group-orders/${encodeURIComponent(code)}/load-to-cart`, {
+    method: "POST",
+  });
+}
+
 // ---------- Genie Agent SSE Streaming API (G1) ----------
 
 // Callbacks fired live as each Server-Sent Event arrives from POST /api/chat/stream.
@@ -283,7 +353,8 @@ export async function streamGenieChat(
   message: string,
   threadId: string,
   confirmOrder: boolean,
-  callbacks: GenieStreamCallbacks
+  callbacks: GenieStreamCallbacks,
+  language: "auto" | "en" | "hinglish" = "auto"
 ): Promise<void> {
   const token = getStoredToken();
   const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
@@ -296,6 +367,7 @@ export async function streamGenieChat(
       message,
       thread_id: threadId,
       confirm_order: confirmOrder,
+      language,
     }),
   });
 

@@ -29,9 +29,11 @@ from backend.models import Dish, Restaurant, User
 
 # Import typed Pydantic request/response schemas.
 from backend.schemas import (
+    AddGroupOrderItemRequest,
     AddToCartRequest,
     AuthResponse,
     ChatRequest,
+    CreateGroupOrderRequest,
     EvalTokenRequest,
     EvalTokenResponse,
     LoginRequest,
@@ -40,6 +42,17 @@ from backend.schemas import (
     SignupRequest,
     UpdateCartItemRequest,
 )
+
+# Import group order & contextual weather/time suggestion services.
+from backend.group_orders import (
+    add_group_order_item_service,
+    create_group_order_service,
+    get_group_order_service,
+    list_host_group_orders_service,
+    load_group_order_to_cart_service,
+    remove_group_order_item_service,
+)
+from backend.suggestions import get_contextual_suggestions_service
 
 # Import auth helpers (password hashing, JWT creation, Bearer guard).
 from backend.security import create_access_token, get_current_user, hash_password, verify_password
@@ -385,6 +398,88 @@ def simulate_order_step(user: User = Depends(get_current_user)):
     return {"ok": True, "orders_advanced": updated}
 
 
+# ---------- Time-of-Day & Live Weather Suggestions ----------
+
+@router.get("/api/suggestions", tags=["Suggestions"])
+def contextual_suggestions_endpoint(
+    city: Optional[str] = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Returns safe curated dishes tailored to current IST time & live city weather.
+    return get_contextual_suggestions_service(db=db, user=user, city=city)
+
+
+# ---------- Group Orders (Shared Link Ordering) ----------
+
+@router.post("/api/group-orders", status_code=status.HTTP_201_CREATED, tags=["Group Orders"])
+def create_group_order_endpoint(
+    payload: CreateGroupOrderRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    result = create_group_order_service(db, user, restaurant_id=payload.restaurant_id, title=payload.title)
+    if not result.get("ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
+    return result
+
+
+@router.get("/api/group-orders", tags=["Group Orders"])
+def list_group_orders_endpoint(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {"group_orders": list_host_group_orders_service(db, user)}
+
+
+@router.get("/api/group-orders/{code}", tags=["Group Orders"])
+def get_group_order_endpoint(code: str, db: Session = Depends(get_db)):
+    # Public endpoint so friends opening the shared link can view the menu & live items.
+    result = get_group_order_service(db, code)
+    if not result.get("ok"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result["error"])
+    return result
+
+
+@router.post("/api/group-orders/{code}/items", tags=["Group Orders"])
+def add_group_order_item_endpoint(
+    code: str,
+    payload: AddGroupOrderItemRequest,
+    db: Session = Depends(get_db),
+):
+    # Public endpoint so friends add items with just their name (no signup needed!).
+    result = add_group_order_item_service(
+        db,
+        code=code,
+        participant_name=payload.participant_name,
+        dish_id=payload.dish_id,
+        quantity=payload.quantity,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
+    return result
+
+
+@router.delete("/api/group-orders/{code}/items/{item_id}", tags=["Group Orders"])
+def remove_group_order_item_endpoint(code: str, item_id: int, db: Session = Depends(get_db)):
+    result = remove_group_order_item_service(db, code=code, item_id=item_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
+    return result
+
+
+@router.post("/api/group-orders/{code}/load-to-cart", tags=["Group Orders"])
+def load_group_order_to_cart_endpoint(
+    code: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    result = load_group_order_to_cart_service(db, user, code=code)
+    if not result.get("ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result)
+    return result
+
+
 # ---------- Genie AI Agent (LangGraph + Gemini Free Tier) ----------
 
 @router.post("/api/chat", tags=["Genie Agent"])
@@ -394,6 +489,7 @@ def chat_with_genie(payload: ChatRequest, user: User = Depends(get_current_user)
         message=payload.message,
         thread_id=payload.thread_id,
         confirm_order=payload.confirm_order,
+        language=payload.language,
     )
     if not result.get("ok"):
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=result)
@@ -409,6 +505,7 @@ def chat_with_genie_stream(payload: ChatRequest, user: User = Depends(get_curren
             message=payload.message,
             thread_id=payload.thread_id,
             confirm_order=payload.confirm_order,
+            language=payload.language,
         ),
         media_type="text/event-stream",
     )
