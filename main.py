@@ -11,6 +11,9 @@
 # asyncio lets us start and cleanly cancel the background order simulator task.
 import asyncio
 
+# os detects serverless environments (like Vercel) where background loops should be skipped.
+import os
+
 # asynccontextmanager defines FastAPI's modern startup/shutdown lifespan hook.
 from contextlib import asynccontextmanager
 
@@ -23,10 +26,17 @@ import uvicorn
 from backend.config import settings
 from backend.database import Base, SessionLocal, engine
 import backend.models  # noqa: F401 — registers all SQLAlchemy tables on Base.metadata.
-from backend.mcp_server import build_mcp_asgi_app, mcp
+from backend.mcp_server import build_mcp_asgi_app, mcp, refresh_mcp_asgi_app
 from backend.routes import router as api_router
 from backend.seed import seed_database
 from backend.simulator import run_order_simulator_loop
+
+
+# True when running inside Vercel's serverless Python runtime.
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+
+# Keep a handle to the mounted MCP middleware app so serverless re-entries rebuild cleanly.
+_mcp_asgi_app = build_mcp_asgi_app()
 
 
 # FastAPI lifespan runs startup tasks before serving traffic and cleanup on shutdown.
@@ -44,20 +54,26 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
 
-    # Start the background order-status simulator task.
-    sim_task = asyncio.create_task(run_order_simulator_loop())
+    # On persistent servers (local / Render / Railway), run the background simulator loop.
+    # On Vercel serverless, order statuses advance lazily in services.py on every read!
+    sim_task = None if IS_VERCEL else asyncio.create_task(run_order_simulator_loop())
+
+    # If a serverless host re-enters lifespan on a warm instance, create a fresh MCP session manager.
+    if getattr(mcp.session_manager, "_has_started", False):
+        refresh_mcp_asgi_app(_mcp_asgi_app)
 
     # Start FastMCP's internal session manager so Streamable HTTP at /mcp works cleanly.
     async with mcp.session_manager.run():
         # Yield control to FastAPI so it starts handling incoming HTTP and MCP requests.
         yield
 
-    # Shutdown cleanly: cancel the background simulator loop.
-    sim_task.cancel()
-    try:
-        await sim_task
-    except asyncio.CancelledError:
-        pass
+    # Shutdown cleanly: cancel the background simulator loop if it was started.
+    if sim_task is not None:
+        sim_task.cancel()
+        try:
+            await sim_task
+        except asyncio.CancelledError:
+            pass
 
 
 # Create the primary FastAPI application instance exported for Uvicorn and cloud hosts.
@@ -98,7 +114,7 @@ def root():
 
 
 # Mount the Bearer-authenticated remote MCP Streamable HTTP server at /mcp.
-app.mount("/mcp", build_mcp_asgi_app())
+app.mount("/mcp", _mcp_asgi_app)
 
 
 # Tiny ASGI middleware so requests to "/mcp" (no trailing slash) work directly

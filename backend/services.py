@@ -883,6 +883,26 @@ def serialize_order(order: Order) -> dict:
     }
 
 
+# Helper: lazily advance an order's simulated lifecycle based on elapsed time.
+# Why: Ensures PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+#      progresses accurately even on serverless hosts (like Vercel) with no background loop!
+def _sync_order_status(db: Session, order: Order) -> None:
+    if order.status in ("DELIVERED", "CANCELLED") or order.status not in ORDER_LIFECYCLE:
+        return
+    step = max(1, int(settings.order_simulator_step_seconds))
+    elapsed = (utc_now() - _as_utc(order.updated_at)).total_seconds()
+    steps_to_advance = int(elapsed // step)
+    if steps_to_advance <= 0:
+        return
+    idx = ORDER_LIFECYCLE.index(order.status)
+    new_idx = min(len(ORDER_LIFECYCLE) - 1, idx + steps_to_advance)
+    if new_idx != idx:
+        order.status = ORDER_LIFECYCLE[new_idx]
+        order.updated_at = utc_now()
+        db.commit()
+        db.refresh(order)
+
+
 # ---------- Tool 7: track_order ----------
 
 # Return live lifecycle status of an order owned strictly by the authenticated user.
@@ -895,6 +915,7 @@ def track_order_service(db: Session, user: User, order_id: str) -> dict:
     )
     if order is None:
         return {"ok": False, "code": "ORDER_NOT_FOUND", "error": f"Order '{order_id}' not found for your account."}
+    _sync_order_status(db, order)
     return {
         "ok": True,
         "order": serialize_order(order),
@@ -911,6 +932,8 @@ def list_orders_service(db: Session, user: User) -> list[dict]:
         .order_by(Order.created_at.desc())
         .all()
     )
+    for o in orders:
+        _sync_order_status(db, o)
     return [serialize_order(o) for o in orders]
 
 

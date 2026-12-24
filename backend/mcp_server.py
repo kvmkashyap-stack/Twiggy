@@ -291,20 +291,29 @@ class MCPBearerAuthMiddleware:
             _current_mcp_user_id.reset(ctx_token)
 
 
-# Build the Streamable HTTP ASGI application wrapped with our Bearer auth middleware.
-def build_mcp_asgi_app():
+# Build the underlying MCPServer Starlette app (separated so serverless re-entry can rebuild cleanly).
+def build_mcp_starlette_app():
     # Disable localhost-only DNS rebinding check because /mcp is a Bearer-authenticated
     # remote server reached from cloud hosts, MCP Inspector, and grader clients.
     transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
     # streamable_http_path="/" matches FastAPI's app.mount("/mcp", ...).
     # stateless_http=True works cleanly with remote MCP Inspector and automated graders.
-    return MCPBearerAuthMiddleware(
-        mcp.streamable_http_app(
-            streamable_http_path="/",
-            stateless_http=True,
-            transport_security=transport_security,
-        )
+    return mcp.streamable_http_app(
+        streamable_http_path="/",
+        stateless_http=True,
+        transport_security=transport_security,
     )
+
+
+# Build the Streamable HTTP ASGI application wrapped with our Bearer auth middleware.
+def build_mcp_asgi_app():
+    return MCPBearerAuthMiddleware(build_mcp_starlette_app())
+
+
+# Safely reset and rebuild the MCP session manager if a serverless runtime re-enters lifespan.
+def refresh_mcp_asgi_app(middleware_app: MCPBearerAuthMiddleware) -> None:
+    mcp._lowlevel_server._session_manager = None
+    middleware_app.app = build_mcp_starlette_app()
 
 
 # Registry mapping exact tool name -> callable MCP tool function (used by tests & Genie agent).
