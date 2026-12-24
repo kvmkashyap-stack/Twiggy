@@ -122,6 +122,29 @@ Password for all seeded demo accounts: `password123`
 
 ---
 
+## Deployment (Vercel Frontend + Render Backend + Neon Postgres)
+
+> **Why split hosting?** Next.js deploys seamlessly on **Vercel**, while the FastAPI backend hosts the remote `/mcp` Streamable HTTP endpoint and background order-status simulator — so it runs best on an always-running Python host (**Render**, **Railway**, or **Fly.io**) backed by free **Neon/Supabase PostgreSQL**.
+
+1. **PostgreSQL (Neon / Supabase):** Create a free Postgres database and copy its `DATABASE_URL` (`postgresql://...`).
+2. **Backend (Render):**
+   - Connect this GitHub repo as a **Blueprint** (auto-reads `render.yaml`) or Python Web Service.
+   - Build command: `pip install -r requirements.txt`
+   - Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+   - Env vars: `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET_KEY` (auto-generated in Blueprint), `AUTO_SEED_DB=true`.
+   - Copy the live backend URL (e.g. `https://twiggy-genie-api.onrender.com`).
+3. **Frontend (Vercel):**
+   - Import this GitHub repo on Vercel.
+   - Set **Root Directory** to **`frontend`**.
+   - Add env var: **`NEXT_PUBLIC_API_URL`** = `https://twiggy-genie-api.onrender.com` *(no trailing slash)*.
+   - Deploy! CORS already permits `https://*.vercel.app` automatically.
+4. **Verify live:**
+   - Open your Vercel URL in an incognito window.
+   - Hit `https://<your-backend>/api/health` → `{"status":"ok","restaurants":120,"dishes":3000}`.
+   - Test `POST https://<your-backend>/api/eval/token` and connect MCP Inspector to `https://<your-backend>/mcp`.
+
+---
+
 ## AI Usage Log
 
 - Initial architecture scaffold, line-by-line commented FastAPI backend, MCP SDK v2 server, LangGraph Genie agent, pytest suite, and Zomato-inspired Next.js frontend were built collaboratively with AI assistance and verified with live HTTP probes, `pytest -v`, and `next build`.

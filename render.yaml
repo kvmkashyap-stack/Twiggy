@@ -1,0 +1,31 @@
+# Render Blueprint for deploying the Twiggy FastAPI + Remote MCP (/mcp) backend.
+# (Recommended over Vercel serverless for persistent connections, /mcp, and the order simulator.)
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: AUTO_SEED_DB
+        value: "true"
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-2.5-flash-lite
+      - key: GEMINI_THINKING_BUDGET
+        value: "0"
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        value: http://localhost:3000,http://127.0.0.1:3000

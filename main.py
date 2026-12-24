@@ -71,10 +71,11 @@ app = FastAPI(
 # Parse comma-separated allowed CORS origins for the future Next.js frontend.
 allowed_origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 
-# Enable CORS so the browser frontend on localhost:3000 can call this API.
+# Enable CORS so local dev (localhost:3000) AND any deployed Vercel domain (*.vercel.app) can call this API.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=r"^https://[a-zA-Z0-9-]+\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
