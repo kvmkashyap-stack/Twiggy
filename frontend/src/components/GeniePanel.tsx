@@ -119,6 +119,7 @@ export default function GeniePanel({
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [liveTools, setLiveTools] = useState<ToolTraceItem[]>([]);
+  const [liveDraft, setLiveDraft] = useState("");
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
 
@@ -179,6 +180,7 @@ export default function GeniePanel({
     setInput("");
     setStreaming(true);
     setLiveTools([]);
+    setLiveDraft("");
 
     const collectedTools: ToolTraceItem[] = [];
     let pendingReply = "";
@@ -194,6 +196,9 @@ export default function GeniePanel({
           if (trace.tool === "place_order" && trace.result?.ok) {
             onOrderLikelyPlaced();
           }
+        },
+        onToken: (delta) => {
+          setLiveDraft((prev) => prev + delta);
         },
         onAssistantMessage: (payload) => {
           setThreadId(payload.thread_id);
@@ -217,6 +222,7 @@ export default function GeniePanel({
             },
           ]);
           setLiveTools([]);
+          setLiveDraft("");
           setStreaming(false);
           if (voiceOutputEnabled) {
             speakText(finalReply, msgId);
@@ -234,6 +240,7 @@ export default function GeniePanel({
             },
           ]);
           setLiveTools([]);
+          setLiveDraft("");
           setStreaming(false);
         },
       },
@@ -476,16 +483,23 @@ export default function GeniePanel({
           })}
 
           {streaming && (
-            <div className="space-y-1.5 rounded-xl border border-[#ececec] bg-white p-3 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-[#e23744]">
-                <span className="h-2 w-2 animate-ping rounded-full bg-[#e23744]" />
-                Finding the best options for you...
+            <div className="space-y-2">
+              <div className="space-y-1.5 rounded-xl border border-[#ececec] bg-white p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-[#e23744]">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-[#e23744]" />
+                  Finding the best options for you...
+                </div>
+                {liveTools.map((t, idx) => (
+                  <p key={idx} className="text-[11px] text-[#555]">
+                    • {FRIENDLY_ACTION_LABELS[t.tool] || t.tool}
+                  </p>
+                ))}
               </div>
-              {liveTools.map((t, idx) => (
-                <p key={idx} className="text-[11px] text-[#555]">
-                  • {FRIENDLY_ACTION_LABELS[t.tool] || t.tool}
-                </p>
-              ))}
+              {liveDraft && (
+                <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl border border-[#ececec] bg-white px-4 py-2.5 text-sm text-[#1c1c1c] shadow-sm">
+                  {liveDraft}
+                </div>
+              )}
             </div>
           )}
 

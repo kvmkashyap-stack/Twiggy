@@ -52,6 +52,21 @@ class Settings(BaseSettings):
     # Free-tier Gemini model used by LangGraph for tool calling.
     gemini_model: str = "gemini-2.5-flash"
 
+    # Fast fallback Gemini model used automatically if primary hits 429/503/timeout.
+    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+
+    # Thinking budget for Gemini 2.5 (0 disables slow reasoning tokens -> 2x-4x faster!).
+    gemini_thinking_budget: int = 0
+
+    # Per-LLM-call timeout in seconds (prevents hanging requests).
+    gemini_timeout_seconds: float = 20.0
+
+    # Built-in retries on transient Gemini network/rate-limit errors.
+    gemini_max_retries: int = 2
+
+    # Cap reply length so Genie stays crisp, voice-friendly, and fast to decode.
+    gemini_max_output_tokens: int = 512
+
     # URL of the MCP Streamable HTTP endpoint used by the Genie agent.
     mcp_server_url: str = "http://127.0.0.1:8000/mcp"
 

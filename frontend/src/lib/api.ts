@@ -342,6 +342,7 @@ export function loadGroupOrderToCart(
 // Callbacks fired live as each Server-Sent Event arrives from POST /api/chat/stream.
 export interface GenieStreamCallbacks {
   onToolCall: (trace: ToolTraceItem) => void;
+  onToken?: (delta: string) => void;
   onAssistantMessage: (payload: { thread_id: string; reply: string }) => void;
   onCartUpdate: (cart: CartSnapshot) => void;
   onDone: (metrics: { latency_ms: number; tool_call_count: number }) => void;
@@ -413,6 +414,10 @@ export async function streamGenieChat(
         const parsed = JSON.parse(dataLine);
         if (eventName === "tool_call") {
           callbacks.onToolCall(parsed as ToolTraceItem);
+        } else if (eventName === "token") {
+          if (typeof parsed?.delta === "string") {
+            callbacks.onToken?.(parsed.delta);
+          }
         } else if (eventName === "assistant_message") {
           callbacks.onAssistantMessage(parsed as { thread_id: string; reply: string });
         } else if (eventName === "cart_update") {

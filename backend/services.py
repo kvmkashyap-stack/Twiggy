@@ -11,11 +11,14 @@ from datetime import datetime, timedelta, timezone
 # secrets generates cryptographically unpredictable confirmation IDs.
 import secrets
 
+# time caches read-only catalog statistics briefly so repeated loads are instant.
+import time
+
 # Optional gives clean type hints for filter parameters.
 from typing import Optional
 
 # Session runs parameterized SQLAlchemy queries (safe against SQL injection!).
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 # Import configuration values (TTL, ₹2,000 threshold, etc.).
 from backend.config import settings
@@ -51,6 +54,10 @@ from backend.utils import (
     normalize_diet,
     sanitize_untrusted_text,
 )
+
+# In-memory cache for read-only catalog statistics (refreshed every 60 seconds).
+_STATS_CACHE: dict = {"data": None, "fetched_at": 0.0}
+_STATS_CACHE_TTL_SECONDS = 60.0
 
 # Ordered lifecycle steps executed by the simulator.
 ORDER_LIFECYCLE = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
@@ -133,6 +140,19 @@ def search_restaurants_service(
     # Prepare normalized keyword query (matches restaurant name, cuisine, OR dish names!).
     kw = (query or "").strip().lower()
 
+    # FAST QUERY: Fetch ALL dishes for all candidate restaurants in ONE single SQL query
+    # instead of N+1 (120 separate queries inside the loop!). Huge speedup on cloud Postgres.
+    candidate_ids = [r.id for r in candidates]
+    dishes_by_rest: dict[str, list[Dish]] = {}
+    if candidate_ids:
+        all_candidate_dishes = (
+            db.query(Dish)
+            .filter(Dish.restaurant_id.in_(candidate_ids), Dish.is_available.is_(True))
+            .all()
+        )
+        for d in all_candidate_dishes:
+            dishes_by_rest.setdefault(d.restaurant_id, []).append(d)
+
     # Collect matching restaurant summaries along with ETA and matching dish counts.
     results: list[dict] = []
     for rest in candidates:
@@ -140,8 +160,8 @@ def search_restaurants_service(
         ref_lat, ref_lng = (
             get_user_coordinates(rest.city) if search_all_cities else (user_lat, user_lng)
         )
-        # Load all dishes belonging to this restaurant so counts reflect the complete dataset.
-        dishes = db.query(Dish).filter(Dish.restaurant_id == rest.id, Dish.is_available.is_(True)).all()
+        # Instant O(1) dictionary lookup instead of hitting the database again!
+        dishes = dishes_by_rest.get(rest.id, [])
         matching_dishes: list[Dish] = []
         best_eta: Optional[int] = None
         best_distance = 0.0
@@ -339,13 +359,16 @@ def get_menu_service(
 
 # ---------- Full Catalog Stats & All-Dishes Browser (120 Restaurants / 3,000 Dishes) ----------
 
-# Live counts queried straight from the database (zero hardcoded stats in the UI!).
+# Live counts queried straight from the database and cached briefly (60s TTL) for speed.
 def get_catalog_stats_service(db: Session) -> dict:
+    now_ts = time.time()
+    if _STATS_CACHE["data"] is not None and (now_ts - _STATS_CACHE["fetched_at"]) < _STATS_CACHE_TTL_SECONDS:
+        return _STATS_CACHE["data"]
     restaurants = db.query(Restaurant).all()
     dishes = db.query(Dish).all()
     cities = sorted({r.city for r in restaurants})
     cuisines = sorted({r.cuisine for r in restaurants})
-    return {
+    data = {
         "total_restaurants": len(restaurants),
         "open_restaurants": sum(1 for r in restaurants if r.is_open),
         "closed_restaurants": sum(1 for r in restaurants if not r.is_open),
@@ -357,6 +380,9 @@ def get_catalog_stats_service(db: Session) -> dict:
         "cities": cities,
         "cuisines": cuisines,
     }
+    _STATS_CACHE["data"] = data
+    _STATS_CACHE["fetched_at"] = now_ts
+    return data
 
 
 # Browse, search, and filter ALL 3,000 dishes across all 120 restaurants with pagination.
@@ -876,10 +902,11 @@ def track_order_service(db: Session, user: User, order_id: str) -> dict:
     }
 
 
-# List all past and active orders for the authenticated user (most recent first).
+# List all past and active orders for the authenticated user (eager-loaded to avoid N+1).
 def list_orders_service(db: Session, user: User) -> list[dict]:
     orders = (
         db.query(Order)
+        .options(selectinload(Order.items), selectinload(Order.restaurant))
         .filter(Order.user_id == user.id)
         .order_by(Order.created_at.desc())
         .all()
