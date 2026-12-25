@@ -79,12 +79,19 @@ async function apiFetch<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    // Disable browser caching so carts, menus, and orders are always 100% live.
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      // Disable browser caching so carts, menus, and orders are always 100% live.
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error(
+      `Unable to reach the Twiggy server at ${API_BASE_URL}. Please make sure the backend is running and try again.`
+    );
+  }
 
   // Parse JSON safely (some error responses may have empty bodies).
   let data: unknown = null;

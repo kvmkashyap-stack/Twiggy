@@ -51,14 +51,30 @@ export default function AuthModal({
   const [error, setError] = useState<string | null>(null);
 
   // Sync login/signup tab when opened from different landing page CTAs.
+  // Clear prefilled demo credentials when entering Sign up so new users type fresh details.
   useEffect(() => {
     if (open) {
       setMode(initialMode);
       setError(null);
+      if (initialMode === "signup" && email === "veg.demo@twiggy.app") {
+        setEmail("");
+        setPassword("");
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialMode]);
 
   if (!open) return null;
+
+  // Switch tabs cleanly and clear demo credentials when switching to Sign up.
+  function switchMode(nextMode: "login" | "signup") {
+    setMode(nextMode);
+    setError(null);
+    if (nextMode === "signup" && email === "veg.demo@twiggy.app") {
+      setEmail("");
+      setPassword("");
+    }
+  }
 
   // Toggle an allergen checkbox cleanly.
   function toggleAllergen(tag: string) {
@@ -130,10 +146,7 @@ export default function AuthModal({
         <div className="mb-4 grid grid-cols-2 rounded-xl bg-[#f3f3f3] p-1">
           <button
             type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
+            onClick={() => switchMode("login")}
             className={`rounded-lg py-2 text-sm font-semibold transition ${
               mode === "login" ? "bg-white text-[#1c1c1c] shadow-sm" : "text-[#696969]"
             }`}
@@ -142,10 +155,7 @@ export default function AuthModal({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setMode("signup");
-              setError(null);
-            }}
+            onClick={() => switchMode("signup")}
             className={`rounded-lg py-2 text-sm font-semibold transition ${
               mode === "signup" ? "bg-white text-[#1c1c1c] shadow-sm" : "text-[#696969]"
             }`}
@@ -179,8 +189,8 @@ export default function AuthModal({
           <input
             type="password"
             required
-            minLength={6}
-            placeholder="Password (min 6 chars)"
+            minLength={mode === "signup" ? 6 : 1}
+            placeholder={mode === "signup" ? "Password (min 6 chars)" : "Password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded-xl border border-[#ddd] px-3.5 py-2.5 text-sm outline-none focus:border-[#e23744]"
@@ -272,7 +282,33 @@ export default function AuthModal({
           </button>
         </form>
 
-        {/* Quick-fill sample diner accounts */}
+        {/* Toggle hint + Quick-fill sample diner accounts */}
+        <p className="mt-4 text-center text-xs text-[#696969]">
+          {mode === "login" ? (
+            <>
+              New to Twiggy?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className="font-semibold text-[#e23744] hover:underline"
+              >
+                Create an account
+              </button>
+            </>
+          ) : (
+            <>
+              Already have an account?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className="font-semibold text-[#e23744] hover:underline"
+              >
+                Log in
+              </button>
+            </>
+          )}
+        </p>
+
         {mode === "login" && (
           <div className="mt-5 border-t border-[#eee] pt-4">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#888]">
