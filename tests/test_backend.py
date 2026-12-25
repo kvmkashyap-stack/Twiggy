@@ -412,17 +412,33 @@ def test_mcp_exact_tool_names_and_bearer_auth(client):
 
     # Calling /mcp with a valid Bearer token MUST succeed and return all 8 exact MCP tools.
     token, user_id = _eval_token(client, diet="veg", allergens=["peanut"], city="Bengaluru")
+    mcp_headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json, text/event-stream",
+    }
     mcp_resp = client.post(
         "/mcp/",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json, text/event-stream",
-        },
+        headers=mcp_headers,
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
     )
     assert mcp_resp.status_code == 200, mcp_resp.text
     for tool_name in REQUIRED_MCP_TOOL_NAMES:
         assert tool_name in mcp_resp.text
+
+    # Real Streamable HTTP tools/call over /mcp: allergen dish MUST be blocked in code!
+    peanut_dish = _find_dish(has_allergen="peanut", veg_type="veg")
+    call_resp = client.post(
+        "/mcp",
+        headers=mcp_headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "add_to_cart", "arguments": {"dish_id": peanut_dish.id, "quantity": 1}},
+        },
+    )
+    assert call_resp.status_code == 200, call_resp.text
+    assert "ALLERGEN_VIOLATION" in call_resp.text
 
 # ---------- 10. Complete Dataset Coverage Tests (All 120 Restaurants & 3,000 Dishes) ----------
 

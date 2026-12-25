@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     # Free-tier Gemini model used by LangGraph for tool calling.
     gemini_model: str = "gemini-2.5-flash"
 
-    # Fast fallback Gemini model used automatically if primary hits 429/503/timeout.
-    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    # Verified separate fallback Gemini Flash model used if primary hits 429/503/timeout.
+    gemini_fallback_model: str = "gemini-3.1-flash-lite"
 
     # Thinking budget for Gemini 2.5 (0 disables slow reasoning tokens -> 2x-4x faster!).
     gemini_thinking_budget: int = 0

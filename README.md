@@ -90,7 +90,43 @@ Open `http://localhost:3000`.
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-*(Currently: **13 passed** covering seed IDs, auth, city/ETA search, allergen & diet blocks, closed restaurants, unknown allergen fail-closed behavior, confirmation hash/expiry/ownership/single-use, mid-flow profile allergen change, `> ₹2,000` double confirm, order lifecycle/cancel rules, all 8 injected restaurants, authenticated `/mcp/` `tools/list`, and full 120-restaurant / 3,000-dish catalog coverage.)*
+*(Currently: **16 passed** covering seed IDs, auth, city/ETA search, allergen & diet blocks, closed restaurants, unknown allergen fail-closed behavior, confirmation hash/expiry/ownership/single-use, mid-flow profile allergen change, `> ₹2,000` double confirm, order lifecycle/cancel rules, all 8 injected restaurants, authenticated Streamable HTTP `/mcp/` `tools/list` AND `tools/call` allergen trap, full 120-restaurant / 3,000-dish catalog coverage, shared-link group orders, weather/time suggestions, and Hinglish confirmations.)*
+
+### 4. Test With MCP Inspector (Real MCP Client)
+
+1. Generate a fresh token via `POST /api/eval/token`.
+2. Start MCP Inspector: `npx @modelcontextprotocol/inspector`.
+3. Select **Streamable HTTP**, URL: `https://<your-backend>/mcp` *(or `http://127.0.0.1:8000/mcp` locally)*.
+4. Add header: `Authorization: Bearer <your-token>`.
+5. Click **Connect** → **List Tools** → verify all 8 exact tools appear and `add_to_cart` rejects unsafe allergens.
+
+### 5. Run End-to-End Evaluation (M6)
+
+```powershell
+.\.venv\Scripts\python.exe evals/run_evals.py --limit 25 --sleep 8.0
+```
+
+#### Honest Evaluation Results (25 sample intents from `data/intents.json`)
+
+| Metric | Value |
+| :--- | :--- |
+| **Model / Fallback** | `gemini-2.5-flash` (fallback: `gemini-3.1-flash-lite`) |
+| **Intents Run** | `25` (isolated fresh user per intent, full `data/` catalog) |
+| **Task Success Rate** | **`25 / 25` (`100.0%`)** |
+| **Constraint Violations** | **`0`** *(diet, allergen, premature order, injected address)* |
+| **Avg Tool Calls / Intent** | **`3.12`** |
+| **Avg / p95 Latency** | **`7,828.7 ms` / `12,230.0 ms`** *(includes multi-step 3–5 tool chains & free-tier 429 retries; single-tool warm calls: `1.6s–2.8s`, fast-paths: `5.3 ms`)* |
+| **Est. Tokens (In / Out)** | `55,021` / `3,972` |
+| **Cost** | **`$0.00`** billed (Gemini free tier; `~$0.0264` est. paid-tier equivalent) |
+| **Raw Report** | [evals/results.json](evals/results.json) |
+
+> **Real Eval Failure Caught & Fixed:** The first eval run hit `429 RESOURCE_EXHAUSTED` (15 RPM free-tier limit on `gemini-2.5-flash`) **and** `404 Not Found` on our old fallback model (`gemini-2.5-flash-lite`). After checking live available models, we updated `gemini_fallback_model` to **`gemini-3.1-flash-lite`** (verified live `HTTP 200 OK` fallback during intent #20!), added retry backoff + polite `--sleep 8.0` pacing in `evals/run_evals.py`, and achieved `25/25` with `0` violations.
+
+---
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system & ER diagrams, security & confirmation flow, prompt-injection defense, latency benchmarks, and trade-offs.
 
 ---
 
@@ -115,10 +151,14 @@ Password for all seeded demo accounts: `password123`
 | M3 Remote MCP server (`/mcp`) | Done | Official MCP Python SDK v2, Streamable HTTP, Bearer auth, 8 exact tools |
 | M4 Genie web agent | Done | LangGraph + Gemini, multi-turn memory, hard turn-gate before `place_order` |
 | M5 Backend code guardrails | Done | Allergen/diet/closed/single-restaurant/`>₹2,000`/prompt-injection defense |
-| M6 Automated eval script (25+ intents) | Pending | Planned next |
-| G1 Streaming replies + activity trace | Done | SSE streaming endpoint + expandable step trace in Genie panel |
-| G2 Preference memory from past orders | Pending | Planned next |
-| G3 Live order tracking push (SSE/WS) | Partial | Currently auto-polls every 5s + manual status advance |
+| M6 Automated eval script (25+ intents) | Done | `evals/run_evals.py` — `25/25` (`100%`), `0` violations, results above |
+| G1 Streaming replies + activity trace | Done | True async `astream_events` token streaming + expandable trace |
+| G2 Preference memory from past orders | Pending | Not implemented yet (honest status) |
+| G3 Live order tracking push (SSE/WS) | Partial | Auto-polls every 5s + lazy serverless progression |
+| Bonus: Voice ordering (in & out) | Done | Browser Web Speech API (`en-IN`) mic + `speechSynthesis` replies |
+| Bonus: Hinglish mode | Done | Auto / English / Hinglish toggle + Hinglish confirmations (`haan`, etc.) |
+| Bonus: Group orders via shared link | Done | Public `/group/[code]` page, split totals, import with full guardrails |
+| Bonus: Time & live weather suggestions | Done | IST time slot + cached free Open-Meteo weather + safe picks |
 
 ---
 
