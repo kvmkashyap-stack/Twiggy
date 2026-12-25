@@ -22,9 +22,15 @@ import type {
   UserProfile,
 } from "./types";
 
-// Read the backend base URL from .env.local (falls back cleanly to localhost:8000).
+// Read the backend base URL from env vars (local .env.local uses http://127.0.0.1:8000;
+// production builds default safely to the live deployed backend URL if unset).
+const DEFAULT_API_URL =
+  process.env.NODE_ENV === "production"
+    ? "https://twiggy-azure.vercel.app"
+    : "http://127.0.0.1:8000";
+
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+  process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
 ).replace(/\/$/, "");
 
 // localStorage key used to persist the user's JWT token across browser refreshes.
