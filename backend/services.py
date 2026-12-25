@@ -633,12 +633,8 @@ def view_cart_service(db: Session, user: User) -> dict:
         max_prep, user_lat, user_lng, restaurant.lat, restaurant.lng
     )
 
-    # Collect helpful soft warnings (notice: profile budget warns, does NOT block >₹2,000 flow!).
+    # Collect required confirmation warning for orders strictly above ₹2,000.
     warnings: list[str] = []
-    if user.default_budget and total_inr > user.default_budget:
-        warnings.append(
-            f"Cart total ₹{total_inr} exceeds your default budget of ₹{user.default_budget}."
-        )
     high_value = requires_high_value_confirmation(total_inr)
     if high_value:
         warnings.append(
