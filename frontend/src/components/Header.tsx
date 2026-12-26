@@ -190,13 +190,11 @@ export default function Header({
               <button
                 onClick={onOpenProfile}
                 className="flex items-center gap-1.5 rounded-xl border border-[#e0e0e0] bg-white px-2.5 py-2 text-sm font-medium text-[#1c1c1c] transition hover:border-[#1c1c1c]"
-                title="Edit Diet & Allergen Profile"
+                title={`${user.name} — Edit Diet & Allergen Profile`}
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#fff1f2] text-xs font-bold text-[#e23744]">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
+                <UserIcon className="h-4 w-4 shrink-0 text-[#e23744]" />
                 <span className="hidden max-w-[90px] truncate md:inline">
-                  {user.name.split(" ")[0]}
+                  {user.name.trim().split(" ")[0] || "Account"}
                 </span>
               </button>
               <button
