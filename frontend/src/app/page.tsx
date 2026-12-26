@@ -34,6 +34,7 @@ import ProfileModal from "@/components/ProfileModal";
 import RestaurantCard from "@/components/RestaurantCard";
 import SuggestionsStrip from "@/components/SuggestionsStrip";
 import {
+  AUTH_EXPIRED_EVENT,
   clearStoredToken,
   fetchCart,
   fetchCatalogStats,
@@ -134,6 +135,26 @@ export default function HomePage() {
         clearStoredToken();
       })
       .finally(() => setAuthReady(true));
+  }, []);
+
+  // Automatically log out and reopen Log in if any request returns 401 (stale/reset session).
+  useEffect(() => {
+    function onAuthExpired() {
+      clearStoredToken();
+      setUser(null);
+      setCart(null);
+      setRestaurants([]);
+      setSelectedRestaurantId(null);
+      setCartOpen(false);
+      setGenieOpen(false);
+      setGroupOrderOpen(false);
+      setProfileModalOpen(false);
+      setAuthMode("login");
+      setAuthModalOpen(true);
+      showToast("Your session expired — please log in or sign up again.");
+    }
+    window.addEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
   }, []);
 
   const refreshCart = useCallback(async () => {
@@ -241,6 +262,11 @@ export default function HomePage() {
           onClose={() => setAuthModalOpen(false)}
           onAuthenticated={handleAuthenticated}
         />
+        {toast && (
+          <div className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-[#1c1c1c] px-5 py-2.5 text-xs font-semibold text-white shadow-xl">
+            {toast}
+          </div>
+        )}
       </>
     );
   }

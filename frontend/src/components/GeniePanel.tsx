@@ -106,6 +106,10 @@ export default function GeniePanel({
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const transcriptRef = useRef<string>("");
+  const sendMessageRef = useRef<(text: string, confirmOrder?: boolean) => Promise<void>>(
+    async () => {}
+  );
 
   const [messages, setMessages] = useState<GenieChatMessage[]>([
     {
@@ -248,11 +252,18 @@ export default function GeniePanel({
     );
   }
 
+  // Keep ref pointed at the latest sendMessage so voice callbacks never use stale state.
+  sendMessageRef.current = sendMessage;
+
   // Toggle live microphone recording using the browser's Web Speech API.
   function toggleMic() {
     if (typeof window === "undefined") return;
     if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors if recognition already ended.
+      }
       setListening(false);
       return;
     }
@@ -268,6 +279,7 @@ export default function GeniePanel({
 
     stopSpeaking();
     setVoiceNote(null);
+    transcriptRef.current = "";
     const recognition = new RecognitionCtor();
     // Indian English recognizes both English & Hinglish phrases well.
     recognition.lang = "en-IN";
@@ -275,20 +287,29 @@ export default function GeniePanel({
     recognition.maxAlternatives = 1;
     recognition.continuous = false;
 
-    let finalTranscript = "";
     recognition.onresult = (event) => {
-      let combined = "";
+      const parts: string[] = [];
       for (let i = 0; i < event.results.length; i++) {
-        combined += event.results[i][0]?.transcript || "";
+        const piece = (event.results[i][0]?.transcript || "").trim();
+        if (piece) parts.push(piece);
       }
-      finalTranscript = combined.trim();
-      setInput(finalTranscript);
+      const combined = parts.join(" ").trim();
+      transcriptRef.current = combined;
+      setInput(combined);
     };
 
     recognition.onerror = (event) => {
       setListening(false);
-      if (event.error === "not-allowed") {
-        setVoiceNote("Microphone permission was blocked. Allow mic access in your browser address bar.");
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setVoiceNote(
+          "Microphone permission was blocked. Allow mic access in your browser address bar and try again."
+        );
+      } else if (event.error === "audio-capture") {
+        setVoiceNote("No working microphone found. Check your mic settings or type your order below.");
+      } else if (event.error === "no-speech") {
+        setVoiceNote("No speech detected — tap the mic and speak clearly.");
+      } else if (event.error === "network") {
+        setVoiceNote("Voice recognition needs an internet connection — please try again.");
       } else if (event.error !== "aborted") {
         setVoiceNote("Didn't catch that clearly — tap the mic and try speaking again.");
       }
@@ -296,16 +317,23 @@ export default function GeniePanel({
 
     recognition.onend = () => {
       setListening(false);
-      // Automatically send the spoken command straight into Genie!
-      if (finalTranscript.trim()) {
-        sendMessage(finalTranscript.trim());
+      const spoken = transcriptRef.current.trim();
+      transcriptRef.current = "";
+      // Automatically send the spoken command straight into Genie using latest state!
+      if (spoken) {
+        void sendMessageRef.current(spoken);
       }
     };
 
     recognitionRef.current = recognition;
-    setListening(true);
-    setVoiceNote("Listening... speak naturally in English or Hinglish.");
-    recognition.start();
+    try {
+      recognition.start();
+      setListening(true);
+      setVoiceNote("Listening... speak naturally in English or Hinglish.");
+    } catch {
+      setListening(false);
+      setVoiceNote("Could not start the microphone. Tap the mic button to try again.");
+    }
   }
 
   // Trigger mic immediately if user tapped the Header voice shortcut button.
