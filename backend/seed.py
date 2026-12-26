@@ -22,6 +22,8 @@ from backend.utils import normalize_allergens
 # Pre-configured demo accounts for easy manual testing and README documentation.
 DEMO_USERS = [
     {
+        # Fixed ID keeps demo accounts consistent even across ephemeral serverless containers.
+        "id": "demo-veg-user",
         # Demo user 1: vegetarian with peanut allergy in Bengaluru.
         "email": "veg.demo@twiggy.app",
         "name": "Aarav (Veg, Peanut Allergy)",
@@ -33,6 +35,7 @@ DEMO_USERS = [
         "default_budget": 500,
     },
     {
+        "id": "demo-jain-user",
         # Demo user 2: Jain user with gluten allergy in Mumbai.
         "email": "jain.demo@twiggy.app",
         "name": "Diya (Jain, Gluten Allergy)",
@@ -44,6 +47,7 @@ DEMO_USERS = [
         "default_budget": 600,
     },
     {
+        "id": "demo-nonveg-user",
         # Demo user 3: non-veg user with shellfish allergy in Chennai.
         "email": "nonveg.demo@twiggy.app",
         "name": "Karthik (Non-Veg, Shellfish Allergy)",
@@ -127,6 +131,7 @@ def seed_database(db: Session) -> dict[str, int]:
         if exists is None:
             db.add(
                 User(
+                    id=demo["id"],
                     email=demo["email"],
                     name=demo["name"],
                     password_hash=hash_password(demo["password"]),

@@ -54,26 +54,6 @@ export function clearStoredToken(): void {
   window.localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
-// Broadcast a clean auth-expired event whenever an authenticated API call returns 401
-// (e.g. after a serverless cold start resets ephemeral storage) so the UI prompts re-login.
-export const AUTH_EXPIRED_EVENT = "twiggy:auth-expired";
-
-function handleUnauthorized(path: string, hadToken: boolean, serverMessage: string): void {
-  if (!hadToken || path.startsWith("/api/auth/")) return;
-  clearStoredToken();
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent(AUTH_EXPIRED_EVENT, {
-        detail: {
-          message:
-            serverMessage ||
-            "Your session expired. Please log in again to keep ordering.",
-        },
-      })
-    );
-  }
-}
-
 // Build a clean human-readable error message from any FastAPI error JSON payload.
 function extractErrorMessage(payload: unknown, fallback: string): string {
   if (!payload || typeof payload !== "object") return fallback;
@@ -129,9 +109,6 @@ async function apiFetch<T>(
 
   if (!response.ok) {
     const msg = extractErrorMessage(data, `Request failed (${response.status})`);
-    if (response.status === 401) {
-      handleUnauthorized(path, Boolean(token), msg);
-    }
     throw new Error(msg);
   }
   return data as T;
@@ -415,9 +392,6 @@ export async function streamGenieChat(
       errText = extractErrorMessage(json, errText);
     } catch {
       // Ignore parse errors and keep default status message.
-    }
-    if (response.status === 401) {
-      handleUnauthorized("/api/chat/stream", Boolean(token), errText);
     }
     callbacks.onError(errText);
     return;
