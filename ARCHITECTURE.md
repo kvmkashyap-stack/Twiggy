@@ -139,7 +139,7 @@ All 8 injected restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R11
 | Deterministic fast-paths (`view cart`, `"yes"`/`"haan"` confirm) | **`5.3 ms`** response with zero LLM wait (guardrails still enforced!) |
 | Fixed N+1 dish query in `search_restaurants_service` | Collapsed 120 SQL queries → 1 `IN` query (**`165.4 ms → 77.5 ms`** local; much larger on cloud Postgres) |
 | 60s in-memory cache for `/api/catalog/stats` + 15m weather cache | **`165.6 ms → 2.9 ms` (57× faster)** |
-| Singleton `ChatGoogleGenerativeAI` client + fallback model | Reuses TLS keep-alive pool; auto-falls back to `gemini-2.5-flash-lite` on `429`/`503`/timeout |
+| Singleton `ChatGoogleGenerativeAI` client + fallback model | Reuses TLS keep-alive pool; auto-falls back to `gemini-3.1-flash-lite` on `429`/`503`/timeout |
 | True async SSE streaming (`astream_events`) | Live `tool_call` + `token` streaming instead of buffering until turn completes |
 
 ---
@@ -148,7 +148,7 @@ All 8 injected restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R11
 
 | Decision | Why We Chose It |
 | :--- | :--- |
-| **Soft `default_budget` warning (not hard block)** | Intent #5 gives `budget: 400` and asks for 10 paneer dishes expecting `> ₹2,000` double confirmation. Hard-blocking at ₹400 breaks that flow. |
+| **Non-blocking `default_budget` + separate bill breakdown** | Intent #5 gives `budget: 400` and asks for 10 paneer dishes expecting `> ₹2,000` double confirmation, so `default_budget` never hard-blocks cart additions (and the soft cart banner was removed). Checkout shows a realistic GST (5%) + delivery fee bill without altering `cart["total_inr"]` used by guardrails and eval budgets. |
 | **City-centroid Haversine ETA (20 km/h)** | `/api/eval/token` provides `city` without GPS coordinates; centroids computed from dataset restaurants give deterministic, reproducible ETAs (`prep + ceil(km / 20 * 60)`). |
 | **Single `services.py` shared by REST & MCP** | Zero drift between Genie, external MCP clients, and the web UI — one guardrail implementation covers every entry point. |
 | **`ContextVar` per-request MCP auth** | Isolates concurrent users cleanly inside MCP SDK v2's `MCPServer` and rejects unauthenticated `/mcp` calls with HTTP `401`. |

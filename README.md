@@ -188,3 +188,4 @@ Password for all seeded demo accounts: `password123`
 ## AI Usage Log
 
 - Initial architecture scaffold, line-by-line commented FastAPI backend, MCP SDK v2 server, LangGraph Genie agent, pytest suite, and Zomato-inspired Next.js frontend were built collaboratively with AI assistance and verified with live HTTP probes, `pytest -v`, and `next build`.
+- Subsequent AI-assisted iterations added the 4 bonus features (Voice, Hinglish, Group Orders, Weather/Time suggestions), latency optimizations (`9,145 ms → 2,146 ms`), the 25-intent eval harness (`evals/run_evals.py`), `gemini-3.1-flash-lite` fallback fix, deterministic Auto/English/Hinglish language routing, realistic checkout bill receipt (5% GST + delivery fee), and Vercel serverless compatibility fixes — each verified with live endpoint checks, `pytest`, and `tsc --noEmit`.
