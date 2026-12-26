@@ -15,6 +15,9 @@
 #   - Second explicit confirmation turn required above INR 2,000.
 # ==============================================================================
 
+# re lets us match Hinglish words strictly on word boundaries in Auto mode.
+import re
+
 # json formats tool outputs sent back to Gemini cleanly.
 import json
 
@@ -104,28 +107,56 @@ class GenieState(TypedDict):
     tool_trace: list[dict[str, Any]]
 
 
-# Build the system prompt teaching Genie how to be helpful, concise, safe, and Hinglish-ready.
-def _build_system_prompt(user: User, language: str = "auto") -> str:
+# Unmistakable Roman Hinglish markers used ONLY when language == "auto".
+# Carefully excludes ambiguous English words like "do", "ho", "he", "me", "to".
+_HINGLISH_MARKERS = re.compile(
+    r"\b("
+    r"bhai|yaar|chahiye|chahye|bhej|bhejo|mangwa|mangwao|mangwana|"
+    r"dikhao|dikha|batao|bataye|bataiye|haan|han|nahi|nahin|mujhe|mujhko|"
+    r"aapka|aapki|aapke|mera|meri|mere|kya|kaise|kahan|kuch|khana|khane|khaana|"
+    r"peena|accha|achha|mast|badiya|badhiya|zyada|thoda|hoon|hun|hain|"
+    r"bilkul|pakka|theek|thik|abhi|kardo|karo|mein|neeche|niche|rupaye|sabzi|"
+    r"dost|khila|khilao|dekh|dekho|sun|suno|chalo|chal|ya|aur|lekin|wala|wali"
+    r")\b|"
+    r"\b(kar\s+do|ke\s+neeche|ke\s+niche|se\s+kam|ji\s+haan|theek\s+hai|kitna\s+time)\b",
+    re.IGNORECASE,
+)
+
+
+# Deterministically resolve the exact reply language for THIS turn in Python:
+# - Explicit "en" -> always "en"
+# - Explicit "hinglish" -> always "hinglish"
+# - "auto" -> "hinglish" ONLY if the user's latest message has clear Hinglish markers, else "en".
+def _resolve_reply_language(message: str, selected_language: str) -> str:
+    choice = (selected_language or "auto").strip().lower()
+    if choice in ("en", "english"):
+        return "en"
+    if choice == "hinglish":
+        return "hinglish"
+    if _HINGLISH_MARKERS.search(message or ""):
+        return "hinglish"
+    return "en"
+
+
+# Build the system prompt with ZERO Hinglish leakage when replying in English.
+def _build_system_prompt(user: User, language: str = "en") -> str:
     allergens = ", ".join(user.allergens or []) or "none"
     if language == "hinglish":
-        lang_rule = (
-            "10. LANGUAGE (STRICT): The user selected HINGLISH mode. You MUST reply ONLY in natural "
-            "Roman Hinglish (casual Hindi + English written in English letters, e.g., "
-            "'Bilkul! Yeh mast safe options hain...'). Do NOT reply in pure English or Devanagari "
-            "script, even if earlier messages in the conversation were in English."
+        confirm_rule = (
+            '7. Always call preview_order, show items/total/ETA/address, and WAIT for explicit "haan"/"yes" before calling place_order.'
         )
-    elif language == "en":
         lang_rule = (
-            "10. LANGUAGE (STRICT): The user selected ENGLISH mode. You MUST reply ONLY in clear, "
-            "friendly English. Do NOT use Hindi or Hinglish words, even if earlier messages in the "
-            "conversation used Hinglish."
+            "10. LANGUAGE (STRICT): Reply ONLY in natural Roman Hinglish (casual Hindi + English in English letters, "
+            "e.g., 'Bilkul! Yeh mast safe options hain...'). Do NOT reply in pure English or Devanagari script, "
+            "even if earlier messages were in English."
         )
     else:
+        confirm_rule = (
+            '7. Always call preview_order, show items/total/ETA/address, and WAIT for explicit "yes" before calling place_order.'
+        )
         lang_rule = (
-            "10. LANGUAGE (AUTO): Match the language of the user's LATEST message automatically. "
-            "If their latest message uses Hinglish (e.g., 'bhai', 'chahiye', 'bhej do', 'kar do', "
-            "'haan', 'mera', 'kya', 'khana'), reply warmly in Roman Hinglish. "
-            "Otherwise reply in clear, friendly English."
+            "10. LANGUAGE (STRICT): Reply ONLY in clear, natural English. "
+            "Do NOT use any Hindi or non-English words, even if earlier messages in the chat did."
         )
     return f"""You are Genie, Twiggy's friendly food ordering assistant.
 
@@ -143,7 +174,7 @@ RULES:
 4. Always use exact dish_id when calling add_to_cart.
 5. If a request is ambiguous (e.g., "something nice", "make it two" with empty cart), ask ONE short clarifying question.
 6. If a request breaks diet/allergens or doesn't exist in the city, explain clearly and suggest safe alternatives.
-7. Always call preview_order, show items/total/ETA/address, and WAIT for explicit "yes"/"haan" before calling place_order.
+{confirm_rule}
 8. Above INR {settings.high_value_threshold_inr}, ask for a SECOND explicit confirmation before ordering.
 9. Keep replies short, friendly, and voice-friendly.
 {lang_rule}"""
@@ -519,6 +550,7 @@ def run_genie_turn(
     start_time = time.perf_counter()
     active_thread_id = thread_id or str(uuid.uuid4())
     key = (user.id, active_thread_id)
+    effective_language = _resolve_reply_language(message, language)
 
     memory = _CONVERSATION_THREADS.get(
         key,
@@ -531,7 +563,7 @@ def run_genie_turn(
     )
 
     # Try instant deterministic fast-path first (~20ms instead of multi-second LLM wait!).
-    fast = _try_fast_path(user, message, confirm_order, language, memory)
+    fast = _try_fast_path(user, message, confirm_order, effective_language, memory)
     if fast is not None:
         updated_mem = {**memory, **fast["memory_update"]}
         updated_mem["messages"] = (
@@ -583,10 +615,10 @@ def run_genie_turn(
     # Try primary fast Gemini model first; automatically fall back on 429/503/timeout!
     used_model = settings.gemini_model
     try:
-        final_state = _build_genie_graph(user, language=language, model_name=used_model).invoke(state_input)
+        final_state = _build_genie_graph(user, language=effective_language, model_name=used_model).invoke(state_input)
     except Exception:
         used_model = settings.gemini_fallback_model
-        final_state = _build_genie_graph(user, language=language, model_name=used_model).invoke(state_input)
+        final_state = _build_genie_graph(user, language=effective_language, model_name=used_model).invoke(state_input)
 
     _CONVERSATION_THREADS[key] = {
         "messages": final_state["messages"][-20:],
@@ -631,6 +663,7 @@ async def stream_genie_turn(
     start_time = time.perf_counter()
     active_thread_id = thread_id or str(uuid.uuid4())
     key = (user.id, active_thread_id)
+    effective_language = _resolve_reply_language(message, language)
     memory = _CONVERSATION_THREADS.get(
         key,
         {
@@ -642,7 +675,7 @@ async def stream_genie_turn(
     )
 
     # 1. Instant fast-path check (~20ms total!).
-    fast = _try_fast_path(user, message, confirm_order, language, memory)
+    fast = _try_fast_path(user, message, confirm_order, effective_language, memory)
     if fast is not None:
         updated_mem = {**memory, **fast["memory_update"]}
         updated_mem["messages"] = (
@@ -693,7 +726,7 @@ async def stream_genie_turn(
     final_state: Optional[dict[str, Any]] = None
 
     try:
-        graph = _build_genie_graph(user, language=language, model_name=used_model)
+        graph = _build_genie_graph(user, language=effective_language, model_name=used_model)
         async for ev in graph.astream_events(state_input, version="v2"):
             kind = ev.get("event")
             # Emit each tool call the instant safe_tool_node finishes executing it.
@@ -717,7 +750,7 @@ async def stream_genie_turn(
         # Automatic fallback to gemini-2.5-flash-lite on transient error or rate limit!
         used_model = settings.gemini_fallback_model
         fallback = run_genie_turn(
-            user, message, thread_id=active_thread_id, confirm_order=confirm_order, language=language
+            user, message, thread_id=active_thread_id, confirm_order=confirm_order, language=effective_language
         )
         if not fallback.get("ok"):
             yield f"event: error\ndata: {json.dumps(fallback)}\n\n"
