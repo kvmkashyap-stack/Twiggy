@@ -109,15 +109,22 @@ def _build_system_prompt(user: User, language: str = "auto") -> str:
     allergens = ", ".join(user.allergens or []) or "none"
     if language == "hinglish":
         lang_rule = (
-            "10. LANGUAGE: Reply warmly in natural Hinglish (casual Hindi + English in Roman script, "
-            "e.g., 'Bilkul! Yeh mast safe options hain...')."
+            "10. LANGUAGE (STRICT): The user selected HINGLISH mode. You MUST reply ONLY in natural "
+            "Roman Hinglish (casual Hindi + English written in English letters, e.g., "
+            "'Bilkul! Yeh mast safe options hain...'). Do NOT reply in pure English or Devanagari "
+            "script, even if earlier messages in the conversation were in English."
         )
     elif language == "en":
-        lang_rule = "10. LANGUAGE: Reply in clear, friendly English."
+        lang_rule = (
+            "10. LANGUAGE (STRICT): The user selected ENGLISH mode. You MUST reply ONLY in clear, "
+            "friendly English. Do NOT use Hindi or Hinglish words, even if earlier messages in the "
+            "conversation used Hinglish."
+        )
     else:
         lang_rule = (
-            "10. LANGUAGE: Match the user's language automatically. If they write/speak Hinglish "
-            "(e.g., 'bhai', 'chahiye', 'bhej do', 'kar do', 'haan'), reply warmly in Roman Hinglish. "
+            "10. LANGUAGE (AUTO): Match the language of the user's LATEST message automatically. "
+            "If their latest message uses Hinglish (e.g., 'bhai', 'chahiye', 'bhej do', 'kar do', "
+            "'haan', 'mera', 'kya', 'khana'), reply warmly in Roman Hinglish. "
             "Otherwise reply in clear, friendly English."
         )
     return f"""You are Genie, Twiggy's friendly food ordering assistant.

@@ -60,6 +60,21 @@ const QUICK_PROMPTS_HINGLISH = [
   "Mera order kahan hai?",
 ];
 
+// Immediate welcome and language-switch messages spoken & shown by Genie.
+const LANGUAGE_WELCOME: Record<"auto" | "en" | "hinglish", string> = {
+  auto: "Hi! Tap the mic or type in English or Hinglish. Tell me what you're craving, your budget, or spice level — I'll check your preferences and wait for your \"yes\" (or \"haan\") before placing any order.",
+  en: "Hi! I'll speak with you in English. Tap the mic or type what you're craving — I'll check your preferences and always wait for your \"yes\" before placing an order.",
+  hinglish:
+    "Namaste! Ab main aapse Hinglish mein baat karunga. Mic dabayein ya type karein ki aapko kya khane ka mann hai — order se pehle main hamesha aapka \"haan\" loonga.",
+};
+
+const LANGUAGE_SWITCH_REPLY: Record<"auto" | "en" | "hinglish", string> = {
+  auto: "Auto mode is on! I'll match English or Hinglish automatically based on what you say or type.",
+  en: "Switched to English! From now on I'll reply and speak only in English. What would you like to order?",
+  hinglish:
+    "Bilkul! Ab hum sirf Hinglish mein baat karenge. Boliye ya likhiye, aaj kya mangwana hai?",
+};
+
 // Clean everyday customer-facing labels for activity trace.
 const FRIENDLY_ACTION_LABELS: Record<string, string> = {
   search_restaurants: "Searched restaurants",
@@ -144,22 +159,54 @@ export default function GeniePanel({
   }, [open]);
 
   // Read text aloud using built-in browser Text-to-Speech (free, zero keys needed).
-  function speakText(text: string, msgId: string) {
+  function speakText(text: string, msgId: string, langOverride?: "auto" | "en" | "hinglish") {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const clean = toSpeechText(text);
     if (!clean) return;
+    const activeLang = langOverride || language;
     const utterance = new SpeechSynthesisUtterance(clean);
-    // Prefer Indian English voice so ₹ and Hinglish words pronounce clearly.
-    utterance.lang = "en-IN";
-    utterance.rate = 1.02;
+    // Prefer Indian voice for natural ₹ and Hinglish pronunciation.
     const voices = window.speechSynthesis.getVoices();
     const indianVoice = voices.find((v) => v.lang.toLowerCase().includes("en-in"));
-    if (indianVoice) utterance.voice = indianVoice;
+    const hindiVoice = voices.find((v) => v.lang.toLowerCase().includes("hi-in"));
+    const englishVoice = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+
+    if (activeLang === "hinglish") {
+      utterance.lang = hindiVoice ? "hi-IN" : "en-IN";
+      if (hindiVoice) utterance.voice = hindiVoice;
+      else if (indianVoice) utterance.voice = indianVoice;
+    } else {
+      utterance.lang = "en-IN";
+      if (indianVoice) utterance.voice = indianVoice;
+      else if (englishVoice) utterance.voice = englishVoice;
+    }
+    utterance.rate = 1.02;
     utterance.onend = () => setSpeakingMsgId(null);
     utterance.onerror = () => setSpeakingMsgId(null);
     setSpeakingMsgId(msgId);
     window.speechSynthesis.speak(utterance);
+  }
+
+  // Switch active language AND immediately confirm in chat + voice in that language.
+  function handleLanguageSwitch(nextLang: "auto" | "en" | "hinglish") {
+    if (nextLang === language) return;
+    stopSpeaking();
+    setLanguage(nextLang);
+    const reply = LANGUAGE_SWITCH_REPLY[nextLang];
+    const msgId = `lang-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: msgId,
+        role: "assistant",
+        content: reply,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      },
+    ]);
+    if (voiceOutputEnabled) {
+      speakText(reply, msgId, nextLang);
+    }
   }
 
   function stopSpeaking() {
@@ -387,7 +434,17 @@ export default function GeniePanel({
                 onClick={() => {
                   stopSpeaking();
                   setThreadId(`thread-${Date.now()}`);
-                  setMessages(messages.slice(0, 1));
+                  setMessages([
+                    {
+                      id: `welcome-${Date.now()}`,
+                      role: "assistant",
+                      content: LANGUAGE_WELCOME[language],
+                      timestamp: new Date().toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                    },
+                  ]);
                 }}
                 className="rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/25"
               >
@@ -415,7 +472,7 @@ export default function GeniePanel({
             ).map((opt) => (
               <button
                 key={opt.id}
-                onClick={() => setLanguage(opt.id)}
+                onClick={() => handleLanguageSwitch(opt.id)}
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                   language === opt.id
                     ? "bg-white text-[#e23744]"
