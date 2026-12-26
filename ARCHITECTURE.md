@@ -88,6 +88,46 @@ erDiagram
         bool requires_high_value_confirm
         datetime expires_at "TTL 300s"
         bool used "single-use"
+        string used_order_id
+    }
+    cart_items {
+        int id PK
+        string user_id FK "uq(user_id,dish_id)"
+        string restaurant_id FK
+        string dish_id FK
+        int quantity
+    }
+    orders {
+        string id PK "ORD-..."
+        string user_id FK
+        string restaurant_id FK
+        string confirmation_id UK
+        string status "PLACED..DELIVERED|CANCELLED"
+        int total_inr
+        int eta_minutes
+        text delivery_address
+    }
+    order_items {
+        int id PK
+        string order_id FK
+        string dish_id
+        string dish_name "snapshot"
+        int quantity
+        int unit_price
+    }
+    group_orders {
+        string id PK "GRP-..."
+        string host_user_id FK
+        string restaurant_id FK
+        string title
+        string status "OPEN|IMPORTED|CLOSED"
+    }
+    group_order_items {
+        int id PK
+        string group_id FK
+        string participant_name
+        string dish_id FK
+        int quantity
     }
 ```
 
@@ -155,3 +195,5 @@ All 8 injected restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R11
 | **Lazy order progression on Vercel serverless** | Background `asyncio` loops don't persist on serverless; `_sync_order_status()` advances orders cleanly by elapsed UTC time on every read. |
 | **`dish_id` everywhere (never dish name)** | Dataset contains duplicate dish names within the same restaurant (e.g., `R001` has two `Rava Upma` rows at ₹343 and ₹286). |
 | **Browser Web Speech API for Voice + Open-Meteo for Weather** | Both are 100% free with zero extra API keys required, and degrade gracefully when unavailable. |
+| **Deterministic language routing in Python (`Auto` / `English` / `Hinglish`)** | Prompt-only examples biased Gemini into replying in Hinglish even on English prompts. `_resolve_reply_language()` detects Roman Hinglish markers strictly on word boundaries so English stays English and Hinglish stays Hinglish. |
+| **Shared PostgreSQL (Neon/Supabase) over ephemeral `/tmp` SQLite** | Vercel serverless spawns multiple containers with isolated `/tmp` disks. Signed JWT profile hydration prevents `401` on read/Genie calls when `/tmp` is used, while a single shared Postgres `DATABASE_URL` keeps signups, carts, confirmations, and orders fully consistent. |
