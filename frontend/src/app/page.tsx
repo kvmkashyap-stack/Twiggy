@@ -639,6 +639,7 @@ export default function HomePage() {
       <CartDrawer
         open={cartOpen}
         cart={cart}
+        customerName={user.name}
         onClose={() => setCartOpen(false)}
         onCartUpdated={(updatedCart) => setCart(updatedCart)}
         onOrderPlaced={(order) => {

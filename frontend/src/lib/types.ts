@@ -182,6 +182,18 @@ export interface CartSnapshot {
   requires_high_value_confirm: boolean;
 }
 
+// Itemized realistic bill breakdown shown before payment confirmation.
+export interface BillBreakdown {
+  restaurant_name: string;
+  customer_name: string;
+  delivery_address: string;
+  subtotal_inr: number;
+  gst_rate_pct: number;
+  gst_inr: number;
+  delivery_fee_inr: number;
+  payable_total_inr: number;
+}
+
 // Response returned by POST /api/orders/preview with a real server confirmation ID.
 export interface OrderPreviewResponse {
   ok: boolean;
@@ -191,6 +203,7 @@ export interface OrderPreviewResponse {
   requires_high_value_confirm: boolean;
   high_value_threshold_inr: number;
   summary: CartSnapshot;
+  bill?: BillBreakdown;
   next_step: string;
 }
 

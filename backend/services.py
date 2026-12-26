@@ -711,6 +711,24 @@ def preview_order_service(db: Session, user: User) -> dict:
         else "Show this preview to the user and wait for explicit 'yes' before calling place_order."
     )
 
+    # Compute realistic itemized checkout bill (GST 5% + delivery fee) without altering
+    # cart["total_inr"] item subtotal used by guardrails, cart hashing, and eval budgets.
+    subtotal_inr = int(cart["total_inr"])
+    gst_rate_pct = 5
+    gst_inr = round(subtotal_inr * gst_rate_pct / 100)
+    delivery_fee_inr = 0 if subtotal_inr >= 499 else 35
+    payable_total_inr = subtotal_inr + gst_inr + delivery_fee_inr
+    bill = {
+        "restaurant_name": cart["restaurant_name"],
+        "customer_name": user.name,
+        "delivery_address": user.address,
+        "subtotal_inr": subtotal_inr,
+        "gst_rate_pct": gst_rate_pct,
+        "gst_inr": gst_inr,
+        "delivery_fee_inr": delivery_fee_inr,
+        "payable_total_inr": payable_total_inr,
+    }
+
     return {
         "ok": True,
         "confirmation_id": confirmation_id,
@@ -719,6 +737,7 @@ def preview_order_service(db: Session, user: User) -> dict:
         "requires_high_value_confirm": high_value,
         "high_value_threshold_inr": settings.high_value_threshold_inr,
         "summary": cart,
+        "bill": bill,
         "next_step": next_step,
     }
 

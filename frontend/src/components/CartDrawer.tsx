@@ -17,7 +17,7 @@ import {
   MapPin,
   Minus,
   Plus,
-  ShieldCheck,
+  ReceiptText,
   ShoppingBag,
   Trash2,
   X,
@@ -28,11 +28,12 @@ import {
   previewOrder,
   updateCartQuantity,
 } from "@/lib/api";
-import type { CartSnapshot, OrderPreviewResponse, OrderRecord } from "@/lib/types";
+import type { BillBreakdown, CartSnapshot, OrderPreviewResponse, OrderRecord } from "@/lib/types";
 
 interface CartDrawerProps {
   open: boolean;
   cart: CartSnapshot | null;
+  customerName?: string;
   onClose: () => void;
   onCartUpdated: (cart: CartSnapshot) => void;
   onOrderPlaced: (order: OrderRecord) => void;
@@ -41,6 +42,7 @@ interface CartDrawerProps {
 export default function CartDrawer({
   open,
   cart,
+  customerName = "Guest",
   onClose,
   onCartUpdated,
   onOrderPlaced,
@@ -136,6 +138,24 @@ export default function CartDrawer({
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
+
+  // Use server-computed bill breakdown when present; fall back seamlessly during deploys.
+  const activeBill: BillBreakdown | null =
+    cart && !cart.empty
+      ? preview?.bill || {
+          restaurant_name: cart.restaurant_name || "Restaurant",
+          customer_name: customerName,
+          delivery_address: cart.delivery_address,
+          subtotal_inr: cart.total_inr,
+          gst_rate_pct: 5,
+          gst_inr: Math.round(cart.total_inr * 0.05),
+          delivery_fee_inr: cart.total_inr >= 499 ? 0 : 35,
+          payable_total_inr:
+            cart.total_inr +
+            Math.round(cart.total_inr * 0.05) +
+            (cart.total_inr >= 499 ? 0 : 35),
+        }
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
@@ -253,24 +273,93 @@ export default function CartDrawer({
                 </div>
               ))}
 
-              {/* Order Summary Review Box */}
-              {preview && (
-                <div className="rounded-xl border border-green-200 bg-green-50 p-3.5 text-xs text-[#1c1c1c]">
-                  <div className="flex items-center justify-between font-bold text-[#24963f]">
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="h-4 w-4" />
-                      Order Summary Ready
+              {/* Realistic Itemized Bill Receipt (shown before confirming payment) */}
+              {preview && activeBill && (
+                <div className="rounded-2xl border border-dashed border-[#c7c7c7] bg-[#fffdf9] p-4 text-xs text-[#1c1c1c] shadow-sm">
+                  <div className="flex items-center justify-between border-b border-dashed border-[#d8d8d8] pb-2.5">
+                    <span className="flex items-center gap-1.5 text-sm font-extrabold text-[#1c1c1c]">
+                      <ReceiptText className="h-4 w-4 text-[#e23744]" />
+                      Bill Summary
                     </span>
-                    <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] text-[#333]">
-                      {mm}:{ss}
+                    <span className="rounded-full bg-green-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#24963f]">
+                      Expires {mm}:{ss}
                     </span>
                   </div>
-                  <p className="mt-1.5 break-all font-mono text-[10px] text-[#555]">
-                    Ref: {preview.confirmation_id}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#444]">
-                    Availability, price, and allergy checks are locked until you confirm.
-                  </p>
+
+                  {/* Restaurant & Customer Details */}
+                  <div className="mt-2.5 space-y-1 text-[11px] text-[#555]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Restaurant</span>
+                      <span className="truncate font-bold text-[#1c1c1c]">
+                        {activeBill.restaurant_name}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Customer</span>
+                      <span className="truncate font-bold text-[#1c1c1c]">
+                        {activeBill.customer_name}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Deliver to</span>
+                      <span className="max-w-[65%] truncate text-right font-medium text-[#333]">
+                        {activeBill.delivery_address}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Bill Ref</span>
+                      <span className="truncate font-mono text-[10px] text-[#666]">
+                        {preview.confirmation_id}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Ordered Items */}
+                  <div className="my-2.5 space-y-1 border-y border-dashed border-[#d8d8d8] py-2.5 text-[11px]">
+                    {cart.items.map((it) => (
+                      <div key={it.dish_id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[#333]">
+                          {it.quantity} × {it.name}
+                        </span>
+                        <span className="shrink-0 font-semibold text-[#1c1c1c]">
+                          ₹{it.line_total}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Taxes & Charges */}
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between text-[#555]">
+                      <span>Item Subtotal</span>
+                      <span className="font-semibold text-[#1c1c1c]">
+                        ₹{activeBill.subtotal_inr}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#555]">
+                      <span>GST ({activeBill.gst_rate_pct}%)</span>
+                      <span className="font-semibold text-[#1c1c1c]">₹{activeBill.gst_inr}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#555]">
+                      <span>Delivery Charges</span>
+                      {activeBill.delivery_fee_inr === 0 ? (
+                        <span className="font-bold text-[#24963f]">FREE</span>
+                      ) : (
+                        <span className="font-semibold text-[#1c1c1c]">
+                          ₹{activeBill.delivery_fee_inr}
+                        </span>
+                      )}
+                    </div>
+                    {activeBill.delivery_fee_inr > 0 && activeBill.subtotal_inr < 499 && (
+                      <p className="text-[10px] text-[#24963f]">
+                        Add ₹{499 - activeBill.subtotal_inr} more for free delivery.
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between border-t border-[#e5e5e5] pt-2 text-sm font-extrabold text-[#1c1c1c]">
+                      <span>To Pay</span>
+                      <span>₹{activeBill.payable_total_inr}</span>
+                    </div>
+                  </div>
 
                   {/* Mandatory SECOND confirmation checkbox when total > ₹2,000 */}
                   {preview.requires_high_value_confirm && (
@@ -304,9 +393,11 @@ export default function CartDrawer({
           <div className="border-t border-[#e8e8e8] bg-white p-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-[#696969]">
-                Total ({cart.total_items} item{cart.total_items > 1 ? "s" : ""})
+                {preview ? "To Pay (incl. GST & delivery)" : `Items (${cart.total_items})`}
               </span>
-              <span className="text-xl font-extrabold text-[#1c1c1c]">₹{cart.total_inr}</span>
+              <span className="text-xl font-extrabold text-[#1c1c1c]">
+                ₹{preview && activeBill ? activeBill.payable_total_inr : cart.total_inr}
+              </span>
             </div>
 
             {!preview ? (
@@ -315,8 +406,8 @@ export default function CartDrawer({
                 disabled={busy}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e23744] py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#c92533] disabled:opacity-60"
               >
-                <ShieldCheck className="h-4 w-4" />
-                {busy ? "Checking availability..." : "Review Order Summary"}
+                <ReceiptText className="h-4 w-4" />
+                {busy ? "Generating bill..." : "Review Bill & Checkout"}
               </button>
             ) : (
               <div className="space-y-2">
@@ -333,15 +424,15 @@ export default function CartDrawer({
                   {busy
                     ? "Placing order..."
                     : secondsLeft === 0
-                      ? "Expired — Preview Again"
-                      : `Confirm & Place Order · ₹${cart.total_inr}`}
+                      ? "Expired — Regenerate Bill"
+                      : `Confirm & Pay · ₹${activeBill ? activeBill.payable_total_inr : cart.total_inr}`}
                 </button>
                 <button
                   onClick={handlePreview}
                   disabled={busy}
                   className="w-full rounded-xl border border-[#ddd] py-2 text-xs font-semibold text-[#555] hover:bg-[#f5f5f5]"
                 >
-                  Refresh Order Summary
+                  Refresh Bill Summary
                 </button>
               </div>
             )}
