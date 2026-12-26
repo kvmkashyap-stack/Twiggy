@@ -121,7 +121,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     # Issue a signed JWT usable on both REST API and /mcp.
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, profile={**serialize_user(user), "is_eval_user": user.is_eval_user})
     return {"token": token, "token_type": "bearer", "user": serialize_user(user)}
 
 
@@ -133,7 +133,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
     # Return a fresh JWT Bearer token and safe user profile.
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, profile={**serialize_user(user), "is_eval_user": user.is_eval_user})
     return {"token": token, "token_type": "bearer", "user": serialize_user(user)}
 
 
@@ -159,7 +159,10 @@ def create_eval_token(payload: EvalTokenRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     # Return {"token": "...", "user_id": "..."} usable directly as the /mcp Bearer token.
-    return {"token": create_access_token(user.id), "user_id": user.id}
+    return {
+        "token": create_access_token(user.id, profile={**serialize_user(user), "is_eval_user": True}),
+        "user_id": user.id,
+    }
 
 
 # ---------- User Profile ----------
